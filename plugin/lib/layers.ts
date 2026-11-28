@@ -6,6 +6,7 @@ import type {
     ExpressionSpecification,
     FilterSpecification
 } from 'maplibre-gl';
+import { missionVolumes } from './datasync.ts';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import { watch, type WatchStopHandle } from 'vue';
 import { COLORS, LAYERS, LINKS, PREFIX, uasColor, type LayerKey } from './constants.ts';
@@ -20,7 +21,7 @@ const SRC = (k: string): string => `${PREFIX}-${k}`;
 const LYR = (k: string, part: string): string => `${PREFIX}-${k}-${part}`;
 const FONT = ['Open Sans Bold'];
 
-const SOURCES = ['tfr', 'notams', 'airspace', 'sua', 'uasfm', 'nsufr', 'obstacles', 'metars', 'sfra', 'planhaz', 'plan', 'islands'] as const;
+const SOURCES = ['tfr', 'notams', 'airspace', 'sua', 'uasfm', 'nsufr', 'obstacles', 'metars', 'sfra', 'planhaz', 'plan', 'islands', 'mission3d'] as const;
 
 /** Layers that answer a click, in priority order. */
 const CLICKABLE: string[] = [
@@ -105,6 +106,7 @@ export class AirAwareLayers {
     private stops: WatchStopHandle[] = [];
     private refreshInterval: ReturnType<typeof setInterval> | undefined;
     private active = false;
+    private volumeInterval: ReturnType<typeof setInterval> | undefined;
 
     /** UAS cells the view has loaded, for the "here" line and the planner. */
     uasCells = new Map<string, { ceiling: number; airport: string }>();
@@ -139,9 +141,15 @@ export class AirAwareLayers {
             state.settings.units,
             state.revision
         ], () => this.schedule(0)));
-        this.stops.push(watch(() => state.settings.volumes, () => this.applyVisibility()));
+        this.stops.push(watch(() => state.settings.volumes, () => {
+            this.applyVisibility();
+            void this.drawVolumes();
+        }));
         // While a flight plan is up, only the planner's overlapping hazards are drawn.
         this.stops.push(watch(planActive, () => this.applyVisibility()));
+        // Pre-flight shapes arrive through Data Sync, which gives plugins no change event.
+        this.volumeInterval = setInterval(() => { void this.drawVolumes(); }, 10_000);
+        void this.drawVolumes();
 
         // NOTAMs and METARs change all day; TFRs every few minutes.
         this.refreshInterval = setInterval(() => this.schedule(0), 3 * 60_000);
@@ -152,6 +160,8 @@ export class AirAwareLayers {
         if (!this.active) return;
         this.active = false;
         if (this.timer) clearTimeout(this.timer);
+        if (this.volumeInterval) clearInterval(this.volumeInterval);
+        this.volumeInterval = undefined;
         if (this.refreshInterval) clearInterval(this.refreshInterval);
         this.timer = undefined;
         this.refreshInterval = undefined;
@@ -264,6 +274,7 @@ export class AirAwareLayers {
             fill('sua', 0.08), line('sua', 1.5, [3, 2]), ext('sua'), label('sua', 7, 10),
             fill('uasfm', ['case', ['<=', ['get', 'ceiling'], 0], 0.35, 0.22]),
             line('uasfm', 0.4),
+            ext('uasfm'),
             label('uasfm', 12, 10),
             fill('nsufr', 0.25), line('nsufr', 2), label('nsufr', 9, 11),
             fill('tfr', 0.22), line('tfr', 2.5), ext('tfr'), label('tfr', 6, 12),
@@ -286,6 +297,9 @@ export class AirAwareLayers {
                 paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['coalesce', ['get', 'fillOpacity'], 0.2] }
             },
             line('planhaz', 1.5, undefined, polys),
+            { ...ext('planhaz'), filter: ['has', 'topM'] } as LayerSpecification,
+            { ...ext('plan'), filter: ['has', 'topM'] } as LayerSpecification,
+            ext('mission3d'),
             dot('planhaz', ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 6], points),
             label('planhaz', 10, 10, { 'text-offset': [0, 1.0], 'text-anchor': 'top' }),
             {
@@ -356,11 +370,25 @@ export class AirAwareLayers {
         const set = (id: string, on: boolean): void => {
             if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
         };
+        set(LYR('planhaz', 'ext'), vol);
+        set(LYR('plan', 'ext'), vol);
+        // While planning, the live plan stands in for the sent copies.
+        set(LYR('mission3d', 'ext'), vol && !planning);
         for (const l of LAYERS) {
             const on = state.settings.layers[l.key] && !planning;
             for (const part of ['fill', 'line', 'label', 'circle']) set(LYR(l.key, part), on);
             set(LYR(l.key, 'ext'), on && vol);
             if (['tfr', 'airspace', 'sua', 'sfra'].includes(l.key)) set(LYR(l.key, 'fill'), on && !vol);
+        }
+    }
+
+    private async drawVolumes(): Promise<void> {
+        if (!this.active || !state.settings.volumes) return;
+        try {
+            const fc = await missionVolumes();
+            if (this.active) this.setData('mission3d', fc);
+        } catch (err) {
+            console.warn('[air-aware] mission volumes could not be read', err);
         }
     }
 
@@ -740,7 +768,7 @@ export class AirAwareLayers {
                 features.push({
                     type: 'Feature',
                     geometry: { type: 'Polygon', coordinates: [[[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]] },
-                    properties: { kind: 'uasfm', ceiling, airport: ap, color, label: String(ceiling) }
+                    properties: { kind: 'uasfm', ceiling, airport: ap, color, label: String(ceiling), ...(ceiling > 0 ? { topM: ceiling * M_PER_FT } : {}) }
                 });
             }
         }

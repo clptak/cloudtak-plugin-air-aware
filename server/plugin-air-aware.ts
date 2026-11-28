@@ -17,6 +17,9 @@ import Schema from '@openaddresses/batch-schema';
 import Err from '@openaddresses/batch-error';
 import Auth from '../../common/auth.js';
 import type ConfigStateless from '../config.js';
+import { Feature } from '@tak-ps/node-cot';
+import MissionPackage, { resolveFeatures } from '../lib/mission-package.js';
+import MissionControl from '../lib/control/mission.js';
 
 const PACK_BASE = 'https://mapdepot.takwerx.org/airaware/';
 const TFR_LIST = 'https://tfr.faa.gov/tfrapi/exportTfrList';
@@ -282,6 +285,52 @@ export default async function router(schema: Schema, config: ConfigStateless): P
                 const body = await download(url);
                 return body.length ? parseJson(body, false) : [];
             }));
+        } catch (err) {
+            Err.respond(err, res);
+        }
+    });
+
+    // CloudTAK's GeoJSON to CoT conversion has no height field, so a shape submitted through
+    // the core route arrives flat. This adds the CoT <height> detail TAK clients extrude from.
+    const missionControl = new MissionControl(config);
+
+    await schema.put('/plugin/air-aware/mission/:guid/cot', {
+        name: 'Air Aware Mission Features',
+        group: 'AirAware',
+        description: 'Submit map objects to a Data Sync, with a height in meters for the 3D shapes',
+        params: Type.Object({
+            guid: Type.String()
+        }),
+        body: Type.Object({
+            features: Type.Array(Feature.InputFeature, { minItems: 1, maxItems: 100 }),
+            heights: Type.Record(Type.String(), Type.Number({ exclusiveMinimum: 0, maximum: 30000 }))
+        }),
+        res: Type.Object({
+            uids: Type.Array(Type.String())
+        }),
+        // The same permissions CloudTAK's own mission submit route requires.
+        security: Auth.security(['mission:read', 'mission-feature:create'])
+    }, async (req, res) => {
+        try {
+            const { username, api, opts } = await missionControl.scoped(req, req.params.guid);
+
+            const resolved = await resolveFeatures(req.body.features);
+            for (const cot of resolved.cots) {
+                const height = req.body.heights[cot.uid()];
+                if (height === undefined) continue;
+                cot.raw.event.detail ??= {};
+                cot.raw.event.detail.height = { _attributes: { value: height }, _text: height };
+                // "Altitude unknown": the shape sits on the ground, not at the ellipsoid.
+                cot.raw.event.point._attributes.hae = 9999999;
+            }
+
+            const missionPkg = await MissionPackage.from(resolved, { username });
+            try {
+                await missionPkg.upload(api, req.params.guid, opts);
+                res.json({ uids: await missionPkg.confirm(api, req.params.guid, opts) });
+            } finally {
+                await missionPkg.destroy();
+            }
         } catch (err) {
             Err.respond(err, res);
         }

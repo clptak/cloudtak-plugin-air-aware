@@ -42,6 +42,10 @@ mkdirSync(release, { recursive: true });
 const tarball = resolve(release, `${name}-${pkg.version}.tar.gz`);
 rmSync(tarball, { force: true });
 // Relative paths and cwd: GNU tar treats a drive letter such as C: as a remote host
-execFileSync('tar', ['-czf', `../release/${name}-${pkg.version}.tar.gz`, 'manifest.json', 'index.js'], { cwd: out });
+// COPYFILE_DISABLE and --no-xattrs: macOS tar would otherwise add `._` entries, which CloudTAK rejects
+execFileSync('tar', ['--no-xattrs', '-czf', `../release/${name}-${pkg.version}.tar.gz`, 'manifest.json', 'index.js'], {
+    cwd: out,
+    env: { ...process.env, COPYFILE_DISABLE: '1' }
+});
 
 console.log(`${tarball}\n  sha256 ${manifest.sha256}\n  ${(index.length / 1024).toFixed(0)} KiB`);

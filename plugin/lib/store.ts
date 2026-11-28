@@ -119,6 +119,16 @@ export interface PlanUasCell {
     airport: string;
 }
 
+/** A UAS Facility Map square as the plan drew it. */
+export interface PlanGridSquare {
+    ceilingFt: number;
+    airport: string;
+    color: string;
+    /** The square overlaps the flight area, not just the operating range. */
+    inFlight: boolean;
+    ring: number[][];
+}
+
 export interface PlanResult {
     computedAt: string;
     terrain: 'map' | 'none';
@@ -165,6 +175,8 @@ export interface PlanResult {
 
     /** UAS Facility Map cells overlapping the area, lowest first. */
     uasCells: PlanUasCell[];
+    /** The squares drawn over the flight area and the operating range. */
+    uasGrid: PlanGridSquare[];
     uasCeilingUsedFt?: number;
     obstacles: PlanObstacle[];
     obstaclesAbove: number;

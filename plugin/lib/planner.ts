@@ -11,7 +11,7 @@ import { airportName, obstacleDetail, ICON_HOME, ICON_TARGET, type AirAwareLayer
 import { runtime } from './runtime.ts';
 import { clearWeather } from './weather.ts';
 import { fmtDist, fmtH } from './units.ts';
-import { state, type Detail, type PlanObstacle, type PlanResult, type PlanUasCell } from './store.ts';
+import { state, type Detail, type PlanGridSquare, type PlanObstacle, type PlanResult, type PlanUasCell } from './store.ts';
 
 type LL = [number, number];
 
@@ -68,9 +68,12 @@ export function planShape(): FeatureCollection {
     });
     const g = planGeometry();
     if (g) {
+        // The planned altitude, once computed, raises the flight area in the 3D view.
+        const alt = state.plan.result?.altitudeAgl;
+        const raised = alt ? { topM: alt * M_PER_FT } : {};
         features.push(
-            { type: 'Feature', geometry: g.corridor, properties: { color: COLORS.plan } },
-            { type: 'Feature', geometry: g.ring, properties: { color: COLORS.target } },
+            { type: 'Feature', geometry: g.corridor, properties: { color: COLORS.plan, ...raised } },
+            { type: 'Feature', geometry: g.ring, properties: { color: COLORS.target, ...raised } },
             { type: 'Feature', geometry: { type: 'LineString', coordinates: [g.home, g.standoff] }, properties: { color: COLORS.plan } }
         );
         if (g.standoffM > 0) {
@@ -111,7 +114,7 @@ function cellFeature(c: UasCellHit): Feature {
     return {
         type: 'Feature',
         geometry: { type: 'Polygon', coordinates: [[[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]] },
-        properties: { kind: 'uasfm', ceiling: c.ceilingFt, airport: c.airport, color: uasColor(c.ceilingFt), label: String(c.ceilingFt), fillOpacity: 0.22 }
+        properties: { kind: 'uasfm', ceiling: c.ceilingFt, airport: c.airport, color: uasColor(c.ceilingFt), label: String(c.ceilingFt), fillOpacity: 0.22, ...(c.ceilingFt > 0 ? { baseM: 0, topM: c.ceilingFt * M_PER_FT } : {}) }
     };
 }
 
@@ -183,6 +186,7 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
 
     // ---- UAS Facility Map: drawn across the whole range, ceiling from the flight area ----
     const cells: PlanUasCell[] = [];
+    const uasGrid: PlanGridSquare[] = [];
     try {
         const range = makeArea([circle(g.home, s.radiusFt * M_PER_FT)]);
         const [rw, rs, re, rn] = range.bbox;
@@ -190,7 +194,13 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
             const f = cellFeature(c);
             const inFlight = overlapsArea(f, g.area);
             if (inFlight) cells.push({ ceilingFt: c.ceilingFt, airport: c.airport });
-            if (inFlight || overlapsArea(f, range)) hazards.push(f);
+            if (inFlight || overlapsArea(f, range)) {
+                hazards.push(f);
+                uasGrid.push({
+                    ceilingFt: c.ceilingFt, airport: c.airport, color: uasColor(c.ceilingFt), inFlight,
+                    ring: (f.geometry as Polygon).coordinates[0]
+                });
+            }
         }
     } catch {
         warnings.push('The UAS Facility Map could not be read for this area.');
@@ -347,6 +357,7 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
         altitudeAgl,
         clamped,
         uasCells: cells,
+        uasGrid,
         uasCeilingUsedFt: lowestGrid,
         obstacles,
         obstaclesAbove,

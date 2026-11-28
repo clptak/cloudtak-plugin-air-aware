@@ -479,6 +479,9 @@
             <!-- Weather at Home -->
             <WeatherSection v-if='state.plan.home' />
 
+            <!-- Report and map objects to a Data Sync -->
+            <PreflightSection v-if='planOn' />
+
             <TablerButton
                 v-if='state.plan.home || state.plan.target'
                 class='btn-outline-danger aa-action w-100'
@@ -523,7 +526,7 @@
                         type='checkbox'
                     >
                 </span>
-                <span class='aa-grow'>Draw TFRs and airspace as 3D volumes (tilt the map)</span>
+                <span class='aa-grow'>3D volumes: TFRs, airspace, UAS ceilings, the flight plan and the active mission's pre-flight shapes (tilt the map)</span>
             </label>
             <label class='d-flex align-items-start gap-3 m-0'>
                 <span class='form-switch flex-shrink-0'>
@@ -662,6 +665,7 @@ import { dUnit, fmtDist, fmtH, fmtRel, fromD, fromH, fromS, hUnit, metric, sUnit
 import { planActive } from './layers.ts';
 import WeatherSection from './WeatherSection.vue';
 import WeatherAlarms from './WeatherAlarms.vue';
+import PreflightSection from './PreflightSection.vue';
 import { wxChecks } from './weather.ts';
 
 const tabs = [
@@ -928,6 +932,7 @@ async function compute(): Promise<void> {
         state.plan.result = out.result;
         runtime.layers.setPlanHazards(out.hazards, out.bag);
         runtime.layers.setIslands(out.islands);
+        drawPlan();
     } finally {
         if (mine === seq) state.plan.computing = false;
     }
