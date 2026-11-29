@@ -384,6 +384,7 @@ export function clearPlan(): void {
     state.plan.picking = false;
     state.plan.result = undefined;
     state.plan.computing = false;
+    state.plan.authNumber = undefined;
     clearWeather();
     if (runtime.map) runtime.map.getCanvas().style.cursor = '';
     runtime.layers?.setPlanHazards({ type: 'FeatureCollection', features: [] });

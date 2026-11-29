@@ -30,6 +30,8 @@ export interface ReportInput {
         raw?: string;
         error?: string;
     };
+    /** LAANC or waiver authorization number the pilot entered. */
+    authNumber?: string;
     /** The pilot's acknowledgement or remark. */
     note?: string;
     format: ReportFormat;
@@ -113,6 +115,8 @@ export function buildReport(input: ReportInput): string {
     out.push(
         '', 'FLIGHT AREA',
         `UAS grid: ${grids.length ? grids.map((g) => f.height(g)).join(', ') : 'none listed'}`,
+        ...(input.authNumber?.trim() ? [`LAANC / waiver authorization: ${input.authNumber.trim()} (not verified)`]
+            : grids.length ? ['LAANC / waiver authorization: no number entered'] : []),
         `Terrain: ${r.terrain === 'none' ? 'no data' : `${f.rel(r.dropFt)} to ${f.rel(r.riseFt)} from Home`}`,
         `Obstacles: ${r.obstacles.length} (${r.obstaclesAbove} reach the altitude)`,
         `TFRs: ${list(r.tfrs)}`,

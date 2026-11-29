@@ -383,6 +383,42 @@
                         Checking…
                     </div>
                     <template v-else>
+                        <!-- A UAS grid over the flight area means LAANC or a waiver comes first -->
+                        <template v-if='r.uasCells.length'>
+                            <div
+                                v-if='authNumber'
+                                class='aa-note mb-1'
+                            >
+                                Authorization {{ authNumber }} entered. It is not verified: check that it covers this area, altitude and time.
+                            </div>
+                            <div
+                                v-else
+                                class='aa-warn'
+                                :class='{ "aa-warn-fail": r.uasCells[0].ceilingFt <= 0 }'
+                            >
+                                <IconAlertTriangle
+                                    :size='16'
+                                    class='flex-shrink-0'
+                                />
+                                <span v-if='r.uasCells[0].ceilingFt <= 0'>
+                                    Controlled airspace with a 0 ft UAS grid ({{ r.uasCells[0].airport }}): LAANC cannot approve it automatically. Get an FAA authorization or waiver before flight.
+                                </span>
+                                <span v-else>
+                                    Controlled airspace ({{ r.uasCells[0].airport }} UAS grid, lowest {{ fmtH(r.uasCells[0].ceilingFt) }}): set up a LAANC authorization or waiver before flight.
+                                </span>
+                            </div>
+                            <label class='d-block mb-2'>
+                                <span class='form-label mb-0'>LAANC / Waiver Authorization Number (optional)</span>
+                                <input
+                                    v-model.trim='state.plan.authNumber'
+                                    type='text'
+                                    class='form-control'
+                                    autocomplete='off'
+                                    autocapitalize='characters'
+                                    spellcheck='false'
+                                >
+                            </label>
+                        </template>
                         <div
                             v-for='c in wxAlarms'
                             :key='c.key'
@@ -679,6 +715,7 @@ const OBSTACLE_TYPES = ['TOWER', 'T-L TWR', 'POLE', 'BLDG', 'WINDMILL', 'STACK',
 
 const planOn = computed(planActive);
 const r = computed(() => state.plan.result);
+const authNumber = computed(() => state.plan.authNumber?.trim());
 /** Out-of-limit and cautionary weather, worst first. */
 const wxAlarms = computed(() => wxChecks.value
     .filter((c) => c.level !== 'ok')

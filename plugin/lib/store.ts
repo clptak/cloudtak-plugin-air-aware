@@ -199,6 +199,8 @@ export interface PlanState {
     givenAltitudeAgl?: number;
     computing: boolean;
     result?: PlanResult;
+    /** LAANC or waiver authorization number the pilot entered for this plan. */
+    authNumber?: string;
 }
 
 export interface WeatherState {

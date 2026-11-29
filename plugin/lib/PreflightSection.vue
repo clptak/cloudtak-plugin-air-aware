@@ -175,7 +175,7 @@ const status = computed(() => state.plan.result ? planStatus(state.plan.result, 
 const needsNote = computed(() => status.value !== 'ok' && !note.value.trim());
 
 // A note or preview belongs to the plan it was written for.
-watch(() => [state.plan.result?.computedAt, JSON.stringify(state.weather.values)], () => {
+watch(() => [state.plan.result?.computedAt, state.plan.authNumber, JSON.stringify(state.weather.values)], () => {
     preview.value = '';
     sent.value = '';
     error.value = '';
@@ -217,6 +217,7 @@ function report(at: Date): string {
             raw: w.station?.row.rawOb,
             error: w.error
         },
+        authNumber: state.plan.authNumber,
         note: note.value,
         format: { ...wxFormat, dist: fmtDist, rel: fmtRel }
     });
