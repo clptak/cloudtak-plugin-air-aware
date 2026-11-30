@@ -203,7 +203,7 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
             }
         }
     } catch {
-        warnings.push('The UAS Facility Map could not be read for this area.');
+        warnings.push('The UAS Facility Map could not be read for this area, so it is not known whether LAANC or a waiver is needed. Check the FAA UAS Facility Map before flight.');
     }
     cells.sort((a, b) => a.ceilingFt - b.ceilingFt);
     const lowestGrid = cells.length ? cells[0].ceilingFt : undefined;

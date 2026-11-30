@@ -1,8 +1,8 @@
-import { apiFetch } from './host.ts';
-import { API } from './constants.ts';
+import { fetchGzipJson, fetchJson, fetchText, tooLarge } from './egress.ts';
+import { FAA_ARCGIS, METAR, PACK_BASE, TFR_DETAIL, TFR_LIST } from './constants.ts';
 import { fromListRow, parseDetail, validNotamId, type Tfr, type TfrListRow } from './tfr.ts';
 
-export type PackName = 'airspace' | 'obstacles' | 'uasfm' | 'nsufr' | 'notams';
+export type PackName = 'airspace' | 'obstacles' | 'uasfm' | 'notams';
 
 export interface Manifest {
     cycle?: string;
@@ -19,7 +19,6 @@ const MANIFEST_TTL: Record<PackName, number> = {
     airspace: 6 * 3600_000,
     obstacles: 6 * 3600_000,
     uasfm: 6 * 3600_000,
-    nsufr: 3600_000,
     notams: 3 * 60_000
 };
 
@@ -31,7 +30,7 @@ export async function manifest(pack: PackName): Promise<Manifest> {
     const hit = manifests.get(pack);
     if (hit && Date.now() - hit.at < MANIFEST_TTL[pack]) return hit.value;
     try {
-        const value = await apiFetch(`${API}/pack/${pack}/manifest`) as Manifest;
+        const value = await fetchJson<Manifest>(`${PACK_BASE}${pack}/${pack}.json`);
         manifests.set(pack, { at: Date.now(), value });
         return value;
     } catch (err) {
@@ -71,7 +70,7 @@ export async function tile<T>(pack: PackName, key: string, m: Manifest): Promise
         tiles.set(id, hit);
         return hit.value as T;
     }
-    const value = await apiFetch(`${API}/pack/${pack}/tile/${key}`) as T;
+    const value = await fetchGzipJson<T>(`${PACK_BASE}${pack}/tiles/${key}.json.gz`);
     tiles.set(id, { at: Date.now(), value });
     while (tiles.size > MAX_TILES) {
         const oldest = tiles.keys().next();
@@ -85,7 +84,7 @@ export async function packFile<T>(pack: PackName, file: string, m: Manifest): Pr
     const id = `${pack}/file/${file}/${m.cycle || m.built || ''}`;
     const hit = tiles.get(id);
     if (hit) return hit.value as T;
-    const value = await apiFetch(`${API}/pack/${pack}/file/${file}`) as T;
+    const value = await fetchGzipJson<T>(`${PACK_BASE}${pack}/${file}.json.gz`);
     tiles.set(id, { at: Date.now(), value });
     return value;
 }
@@ -115,7 +114,7 @@ let tfrList: Timed<Tfr[]> | undefined;
 export async function loadTfrs(): Promise<{ tfrs: Tfr[]; failed: number }> {
     if (tfrList && Date.now() - tfrList.at < 5 * 60_000) return { tfrs: tfrList.value, failed: 0 };
 
-    const rows = await apiFetch(`${API}/tfr`) as TfrListRow[];
+    const rows = await fetchJson<TfrListRow[]>(TFR_LIST, []);
     const list = (Array.isArray(rows) ? rows : []).map(fromListRow).filter((t) => validNotamId(t.notamId));
     let failed = 0;
     await pool(list, 6, async (t) => {
@@ -125,8 +124,8 @@ export async function loadTfrs(): Promise<{ tfrs: Tfr[]; failed: number }> {
             return;
         }
         try {
-            const res = await apiFetch(`${API}/tfr/${t.notamId.replace('/', '_')}`) as { xml: string };
-            parseDetail(res.xml, t);
+            const xml = await fetchText(`${TFR_DETAIL}${t.notamId.replace('/', '_')}.xml`);
+            parseDetail(xml, t);
             tfrDetails.set(t.notamId, { at: Date.now(), value: t });
         } catch {
             failed++;
@@ -161,13 +160,9 @@ export interface MetarRow {
 }
 
 export async function loadMetars(south: number, west: number, north: number, east: number): Promise<MetarRow[]> {
-    const q = new URLSearchParams({
-        south: south.toFixed(3),
-        west: west.toFixed(3),
-        north: north.toFixed(3),
-        east: east.toFixed(3)
-    });
-    const rows = await apiFetch(`${API}/metar?${q.toString()}`) as MetarRow[];
+    // Rounded to a tenth of a degree, as the old server route did.
+    const r = (x: number): string => (Math.round(x * 10) / 10).toFixed(1);
+    const rows = await fetchJson<MetarRow[]>(`${METAR}?bbox=${r(south)},${r(west)},${r(north)},${r(east)}&format=json`, []);
     return Array.isArray(rows) ? rows : [];
 }
 
@@ -176,18 +171,109 @@ export interface SfraFeature {
     geometry?: { rings?: number[][][] };
 }
 
+// FAA AIS airspace, TYPE_CODE SATA: Special Flight Rules Areas and Special Air Traffic Rules.
+// The takwerx airspace pack leaves these out.
+const SFRA = FAA_ARCGIS + 'Airspace/FeatureServer/0/query'
+    + '?where=' + encodeURIComponent("TYPE_CODE='SATA'")
+    + '&outFields=OBJECTID,NAME_TXT,DISTVERTUPPER_VAL,DISTVERTUPPER_UOM,DISTVERTUPPER_CODE,DISTVERTLOWER_VAL,DISTVERTLOWER_UOM,DISTVERTLOWER_CODE,WORKHR_CODE,REMARKS_TXT'
+    + '&outSR=4326&maxAllowableOffset=0.0002&geometryPrecision=5&f=json';
+
 let sfraCache: Timed<SfraFeature[]> | undefined;
 
 /** Every Special Flight Rules / Special Air Traffic Rules area (FAA AIS airspace, TYPE SATA). */
 export async function loadSfra(): Promise<SfraFeature[]> {
     if (sfraCache && Date.now() - sfraCache.at < 6 * 3600_000) return sfraCache.value;
     try {
-        const res = await apiFetch(`${API}/sfra`) as { features?: SfraFeature[] };
-        const value = Array.isArray(res?.features) ? res.features : [];
+        const res = await fetchJson<{ features?: SfraFeature[]; error?: unknown }>(SFRA, {});
+        if (res?.error || !Array.isArray(res?.features)) throw new Error('FAA airspace service returned no features');
+        const value = res.features;
         sfraCache = { at: Date.now(), value };
         return value;
     } catch (err) {
         if (sfraCache) return sfraCache.value;
+        throw err;
+    }
+}
+
+export interface NsufrFeature {
+    id: string;
+    status: 'full-time' | 'part-time' | 'pending';
+    attributes: Record<string, string | number | null>;
+    geometry?: { rings?: number[][][] };
+}
+
+/**
+ * The three FAA National Security UAS Flight Restriction services the takwerx pack is built
+ * from. The pack itself (about 1.7 MB) is over CloudTAK's 1 MB proxy limit.
+ */
+const NSUFR_SOURCES: Array<{ service: string; status: NsufrFeature['status']; prefix: string }> = [
+    { service: 'DoD_Mar_13', status: 'full-time', prefix: 'fu' },
+    { service: 'Part_Time_National_Security_UAS_Flight_Restrictions', status: 'part-time', prefix: 'pt' },
+    { service: 'UAS_NSR_Pending', status: 'pending', prefix: 'pe' }
+];
+const NSUFR_PAGE = 250;
+
+type EsriRow = { attributes?: Record<string, string | number | null>; geometry?: { rings?: number[][][] } };
+
+interface EsriPage {
+    features?: EsriRow[];
+    exceededTransferLimit?: boolean;
+    error?: { message?: string };
+}
+
+/**
+ * Every feature of one FAA service, paged so each answer stays under CloudTAK's 1 MB proxy
+ * limit. Some facilities are drawn in great detail, so a page that is still too large is
+ * asked for again at half the size.
+ */
+async function esriAll(service: string): Promise<EsriRow[]> {
+    const out: EsriRow[] = [];
+    let offset = 0;
+    let size = NSUFR_PAGE;
+    for (let guard = 0; guard < 200; guard++) {
+        const url = FAA_ARCGIS + service + '/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326'
+            + '&geometryPrecision=5&maxAllowableOffset=0.0001&orderByFields=OBJECTID'
+            + `&resultOffset=${offset}&resultRecordCount=${size}&f=json`;
+        let page: EsriPage;
+        try {
+            page = await fetchJson<EsriPage>(url, {});
+        } catch (err) {
+            if (tooLarge(err) && size > 1) {
+                size = Math.floor(size / 2);
+                continue;
+            }
+            throw err;
+        }
+        if (page.error) throw new Error(page.error.message || 'FAA service returned an error');
+        const got = page.features || [];
+        out.push(...got);
+        offset += got.length;
+        if (!got.length || !page.exceededTransferLimit) return out;
+        size = NSUFR_PAGE;
+    }
+    return out;
+}
+
+let nsufrCache: Timed<NsufrFeature[]> | undefined;
+
+/** Every National Security UAS Flight Restriction (full-time, part-time and pending), from the FAA. */
+export async function loadNsufr(): Promise<NsufrFeature[]> {
+    if (nsufrCache && Date.now() - nsufrCache.at < 3600_000) return nsufrCache.value;
+    try {
+        const parts = await Promise.all(NSUFR_SOURCES.map(async (src) => {
+            const rows = await esriAll(src.service);
+            return rows.map((f): NsufrFeature => ({
+                id: `${src.prefix}:${f.attributes?.OBJECTID ?? ''}`,
+                status: src.status,
+                attributes: f.attributes || {},
+                geometry: f.geometry
+            }));
+        }));
+        const value = parts.flat();
+        nsufrCache = { at: Date.now(), value };
+        return value;
+    } catch (err) {
+        if (nsufrCache) return nsufrCache.value;
         throw err;
     }
 }

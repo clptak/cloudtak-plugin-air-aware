@@ -11,7 +11,7 @@ import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import { watch, type WatchStopHandle } from 'vue';
 import { COLORS, LAYERS, LINKS, PREFIX, uasColor, type LayerKey } from './constants.ts';
 import { state, type Detail, type DetailRow } from './store.ts';
-import { keysFor, loadMetars, loadSfra, loadTfrs, manifest, packFile, tile, type Manifest, type MetarRow } from './data.ts';
+import { keysFor, loadMetars, loadNsufr, loadSfra, loadTfrs, manifest, packFile, tile, type Manifest, type MetarRow } from './data.ts';
 import { circle, emptyCollection, esriRings, fmtTime, M_PER_FT } from './geo.ts';
 import { tfrActive, vertText, type Tfr } from './tfr.ts';
 import { planShape } from './planner.ts';
@@ -69,13 +69,6 @@ interface NotamRow {
     ty?: string;
     u?: string;
     p?: number[][][];
-}
-
-interface NsufrFeature {
-    id: string;
-    status: string;
-    attributes: Record<string, string | number | null>;
-    geometry?: { rings?: number[][][] };
 }
 
 export type ObstacleRow = [string, string, number, number, number, number, string, string, number, string, string];
@@ -803,10 +796,9 @@ export class AirAwareLayers {
     // ---- NSUFR ----
 
     private async loadNsufr(rem: Remember): Promise<{ fc: FeatureCollection; text: string }> {
-        const m = await manifest('nsufr');
-        const pack = await packFile<{ features: NsufrFeature[] }>('nsufr', 'nsufr', m);
+        const all = await loadNsufr();
         const features: Feature[] = [];
-        for (const f of pack.features || []) {
+        for (const f of all) {
             const geom = f.geometry?.rings ? esriRings(f.geometry.rings) : null;
             if (!geom) continue;
             const a = f.attributes || {};
@@ -820,7 +812,7 @@ export class AirAwareLayers {
             const id = rem({ title: facility, subtitle: 'National Security UAS Flight Restriction', color, rows });
             features.push({ type: 'Feature', geometry: geom, properties: { aaid: id, color, label: facility, name: facility } });
         }
-        const text = `${features.length.toLocaleString('en-US')} restricted facilities nationally` + (m.cycle ? ` · cycle ${m.cycle}` : '');
+        const text = `${features.length.toLocaleString('en-US')} restricted facilities nationally · FAA`;
         return { fc: { type: 'FeatureCollection', features }, text };
     }
 

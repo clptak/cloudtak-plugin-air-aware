@@ -4,7 +4,12 @@ export const ROUTE_NAME = 'home-menu-plugin-air-aware';
 export const MENU_KEY = 'air-aware';
 export const FLOAT_UID = 'air-aware-details';
 export const PREFIX = 'air-aware';
-export const API = '/api/plugin/air-aware'; // path on the CloudTAK server; resolved with apiFetch
+// Upstream sources, all read through CloudTAK's plugin proxy (see egress.ts).
+export const PACK_BASE = 'https://mapdepot.takwerx.org/airaware/';
+export const TFR_LIST = 'https://tfr.faa.gov/tfrapi/exportTfrList';
+export const TFR_DETAIL = 'https://tfr.faa.gov/download/detail_';
+export const METAR = 'https://aviationweather.gov/api/data/metar';
+export const FAA_ARCGIS = 'https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/';
 
 export type LayerKey = 'tfr' | 'notams' | 'airspace' | 'sua' | 'uasfm' | 'nsufr' | 'obstacles' | 'metars' | 'sfra';
 

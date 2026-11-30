@@ -4,12 +4,13 @@
  */
 import type { Feature, FeatureCollection } from 'geojson';
 import { apiFetch, hostStore } from './host.ts';
-import { API } from './constants.ts';
 import { heightFromRemarks, type PreflightFeature } from './preflight.ts';
 
 /** Small batches keep each confirmed submit inside its time limit (the route accepts 100). */
 const SUBMIT_BATCH = 25;
 const FILE_BATCH = 100;
+/** The optional server route (server/plugin-air-aware.ts). */
+const SERVER_ROUTE = '/api/plugin/air-aware';
 
 export interface Mission {
     guid: string;
@@ -94,7 +95,7 @@ async function submit(m: Mission, batch: PreflightFeature[], flat: boolean): Pro
     const opts = { method: 'PUT', headers: headers(m), timeout: 120_000 };
 
     if (!flat) {
-        const res = await apiFetch(`${API}/mission/${encodeURIComponent(m.guid)}/cot`, {
+        const res = await apiFetch(`${SERVER_ROUTE}/mission/${encodeURIComponent(m.guid)}/cot`, {
             ...opts, body: { features, heights }, raw: true
         });
         if (res.status !== 404) {
