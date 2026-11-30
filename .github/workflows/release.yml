@@ -1,29 +1,56 @@
 name: Release mobile bundle
 
+# Pull requests build the bundle. A push to main also publishes a release tagged
+# v<package.json version>, unless that release already exists.
 on:
-  release:
-    types: [published]
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   bundle:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - id: meta
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+      - run: npm ci --no-audit --no-fund
       - run: npm run bundle
-      - name: Attach to release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" release/*.tar.gz --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: bundle
           path: release/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: bundle
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: v${{ needs.bundle.outputs.version }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "::warning::Release $VERSION already exists; nothing published. Raise the version to release new code."
+            exit 0
+          fi
+          gh release create "$VERSION" ./*.tar.gz --target "$GITHUB_SHA" --title "$VERSION" --generate-notes

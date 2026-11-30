@@ -161,7 +161,7 @@ The mobile bundle needs **CloudTAK v14.4.1 or newer** (runtime plugins, the same
 
 The native apps only run runtime bundles, not plugins compiled into the web build. The bundle needs only the one-time proxy setup under Configuration required. If the server has the optional route, the app uses it too.
 
-1. Build: `npm install && npm run bundle` creates `release/air-aware-<version>.tar.gz` (`manifest.json` + `index.js`). GitHub releases carry the same file.
+1. Build: `npm install && npm run bundle` creates `release/air-aware-<version>.tar.gz` (`manifest.json` + `index.js`). Each push to `main` with a new `package.json` version publishes a GitHub release carrying the same file.
 2. Upload (CloudTAK admin): `POST /api/plugin/bundle` with the tar.gz.
 3. On the phone: **Settings → Plugins**, then load Air Aware. It is stored on the device and loads offline.
 
