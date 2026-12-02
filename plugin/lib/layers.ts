@@ -16,6 +16,7 @@ import { circle, emptyCollection, esriRings, fmtTime, M_PER_FT } from './geo.ts'
 import { tfrActive, vertText, type Tfr } from './tfr.ts';
 import { planShape } from './planner.ts';
 import { fmtH } from './units.ts';
+import { layersToRaise } from './stack.ts';
 
 const SRC = (k: string): string => `${PREFIX}-${k}`;
 const LYR = (k: string, part: string): string => `${PREFIX}-${k}-${part}`;
@@ -108,7 +109,12 @@ export class AirAwareLayers {
 
     private readonly onMove = (): void => this.schedule();
     private readonly onClick = (e: MapMouseEvent): void => this.click(e);
-    private readonly onStyle = (): void => this.ensure();
+    private raiseFrame = 0;
+    private readonly onStyle = (): void => {
+        this.ensure();
+        // CloudTAK re-stacks its overlays with moveLayer, which can put a basemap above these layers.
+        if (!this.raiseFrame) this.raiseFrame = requestAnimationFrame(() => this.raise());
+    };
 
     constructor(map: MLMap, onDetails: () => void) {
         this.map = map;
@@ -163,6 +169,8 @@ export class AirAwareLayers {
         this.map.off('moveend', this.onMove);
         this.map.off('click', this.onClick);
         this.map.off('styledata', this.onStyle);
+        if (this.raiseFrame) cancelAnimationFrame(this.raiseFrame);
+        this.raiseFrame = 0;
         this.removeAll();
         for (const l of LAYERS) state.status[l.key] = { text: 'Off', loading: false };
         state.here = '';
@@ -175,6 +183,21 @@ export class AirAwareLayers {
         const layers = this.map.getStyle()?.layers || [];
         const cot = layers.find((l) => String(l.id).startsWith('-1'));
         return cot ? cot.id : undefined;
+    }
+
+    /** Put these layers back directly under CloudTAK's CoT markers if something was stacked over them. */
+    private raise(): void {
+        this.raiseFrame = 0;
+        if (!this.active) return;
+        try {
+            const ids = (this.map.getStyle()?.layers || []).map((l) => String(l.id));
+            const before = this.beforeId();
+            for (const id of layersToRaise(ids, (id) => id.startsWith(PREFIX + '-'), before)) {
+                this.map.moveLayer(id, before);
+            }
+        } catch {
+            /* the style is changing: the next styledata tries again */
+        }
     }
 
     /** Add sources and layers if they are missing, e.g. after a basemap change. */
