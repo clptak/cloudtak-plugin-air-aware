@@ -13,6 +13,9 @@ export const PROXY_ORIGINS = [
     'https://mapdepot.takwerx.org',
     'https://tfr.faa.gov',
     'https://services6.arcgis.com',
+    'https://services1.arcgis.com',
+    'https://gis.blm.gov',
+    'https://apps.fs.usda.gov',
     'https://aviationweather.gov'
 ] as const;
 

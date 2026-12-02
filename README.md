@@ -53,6 +53,7 @@ Settings (layers, obstacle filters, planner numbers) are stored per browser.
 ### Differences from the ATAK plugin
 
 - No offline tile store. The plugin keeps fetched data in memory for the session (manifests for hours, NSUFR for an hour, TFRs for 5 minutes, NOTAMs for 3 minutes, unchanged tiles until the manifest changes).
+- Land management is read at Home only (not along the corridor or ring). It lists who manages the land, not who owns it; boundaries are 1:24,000. Every finding is a caution, never "out of limits". Operational guidance, not a legal determination.
 - The planner uses a Home-to-target corridor and target ring and works in ft above Home. Drawn-polygon plan areas, "make a geofence from a restriction", and the LAANC / DroneZone / Flight Service links are not included.
 - Terrain comes from CloudTAK's terrain (DEM overlay or the server's Default Terrain), not ATAK's elevation data.
 - 3D volumes start at the map's ground plane and are not corrected for terrain. Read the published numbers on the details page.
@@ -70,9 +71,12 @@ Air Aware needs no server route and no API image rebuild (one [optional route](#
    https://tfr.faa.gov
    https://services6.arcgis.com
    https://aviationweather.gov
+   https://services1.arcgis.com
+   https://gis.blm.gov
+   https://apps.fs.usda.gov
    ```
 
-   They serve the airspace, obstacle, UAS Facility Map and NOTAM packs; the TFR list and details; FAA AIS Special Flight Rules Airspace and the NSUFR services; and METARs. Until this is done, each layer's status line names the origin that is missing.
+   They serve the airspace, obstacle, UAS Facility Map and NOTAM packs; the TFR list and details; FAA AIS Special Flight Rules Airspace and the NSUFR services; METARs, and land management at Home (BLM surface management, designated wilderness, USFS ranger districts). Until this is done, each layer's status line names the origin that is missing.
 2. **Outbound HTTPS from the CloudTAK API container** to those origins. No action is needed if the server already has normal internet egress.
 3. After install: **Settings → Refresh App** in CloudTAK (a normal browser refresh is not enough).
 
@@ -99,7 +103,7 @@ For the planner's ground readouts, CloudTAK needs terrain data: either a **Defau
       "text": "Air Aware reads public FAA and takwerx data through CloudTAK's plugin proxy.",
       "instructions": [
         "In CloudTAK admin settings, turn on the plugin proxy (proxy::enabled).",
-        "Add https://mapdepot.takwerx.org, https://tfr.faa.gov, https://services6.arcgis.com and https://aviationweather.gov to the proxy whitelist (proxy::whitelist).",
+        "Add https://mapdepot.takwerx.org, https://tfr.faa.gov, https://services6.arcgis.com, https://aviationweather.gov, https://services1.arcgis.com, https://gis.blm.gov and https://apps.fs.usda.gov to the proxy whitelist (proxy::whitelist).",
         "Make sure the CloudTAK API container can reach those origins over HTTPS.",
         "After install, have users run Settings -> Refresh App in CloudTAK."
       ],
@@ -134,7 +138,7 @@ Then rebuild the API image.
 
 ## Upstream requests
 
-All requests go through `POST /api/proxy` as the signed-in user (`plugin/lib/egress.ts`). The plugin builds every URL itself and refuses any origin outside the four above.
+All requests go through `POST /api/proxy` as the signed-in user (`plugin/lib/egress.ts`). The plugin builds every URL itself and refuses any origin outside the seven above.
 
 | Data | Upstream |
 |---|---|
@@ -145,6 +149,9 @@ All requests go through `POST /api/proxy` as the signed-in user (`plugin/lib/egr
 | Special Flight Rules Airspace | `services6.arcgis.com/…/Airspace/FeatureServer/0` (TYPE_CODE SATA) |
 | TFR list / detail | `tfr.faa.gov/tfrapi/exportTfrList`, `tfr.faa.gov/download/detail_<id>.xml` |
 | METARs | `aviationweather.gov/api/data/metar?bbox=…` |
+| Land manager at Home | `gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1` (point query, `ADMIN_AGENCY_CODE`) |
+| Wilderness at Home | `services1.arcgis.com/IAQQkLXctKHrf8Av/…/Designated_Wilderness/FeatureServer/0` (point query) |
+| USFS ranger district at Home | `apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RangerDistricts_03/MapServer/0` (point query) |
 
 ## Core imports
 

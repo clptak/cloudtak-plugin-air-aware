@@ -515,6 +515,9 @@
             <!-- Weather at Home -->
             <WeatherSection v-if='state.plan.home' />
 
+            <!-- Land management at Home -->
+            <LandSection v-if='state.plan.home' />
+
             <!-- Report and map objects to a Data Sync -->
             <PreflightSection v-if='planOn' />
 
@@ -702,6 +705,7 @@ import { planActive } from './layers.ts';
 import WeatherSection from './WeatherSection.vue';
 import WeatherAlarms from './WeatherAlarms.vue';
 import PreflightSection from './PreflightSection.vue';
+import LandSection from './LandSection.vue';
 import { wxChecks } from './weather.ts';
 
 const tabs = [

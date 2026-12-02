@@ -3,6 +3,7 @@ import type { LayerKey } from './constants.ts';
 import type { Units } from './units.ts';
 import { DEFAULT_WX_LIMITS, type WxLimits, type WxValues } from './wx.ts';
 import type { WxStation } from './weather.ts';
+import type { LandInput } from './land.ts';
 
 const STORAGE_KEY = 'air-aware-settings-v2';
 
@@ -216,6 +217,12 @@ export interface WeatherState {
     edited: boolean;
 }
 
+export interface LandState extends LandInput {
+    loading: boolean;
+    /** The Home position the lookup was made for. */
+    key?: string;
+}
+
 export const state = reactive({
     settings: load(),
     status: {
@@ -238,6 +245,7 @@ export const state = reactive({
         computing: false
     } as PlanState,
     weather: { loading: false, stations: [], values: {}, edited: false } as WeatherState,
+    land: { loading: false, failed: {} } as LandState,
     /** Bumped when a layer needs a reload (settings changed, manual refresh). */
     revision: 0
 });

@@ -34,15 +34,17 @@ export interface ReportInput {
     authNumber?: string;
     /** The pilot's acknowledgement or remark. */
     note?: string;
+    /** Land management at Home; undefined when it was never read. */
+    land?: { warnings: string[]; summary: string };
     format: ReportFormat;
 }
 
 /** The worst finding of the whole plan: airspace, altitude, obstacles and weather. */
-export function planStatus(result: PlanResult, checks: WxCheck[]): Level {
+export function planStatus(result: PlanResult, checks: WxCheck[], landWarnings: string[] = []): Level {
     if (result.altitudeAgl === undefined || result.tfrs.length || result.nsufr.length
         || checks.some((c) => c.level === 'fail')) return 'fail';
     // Weather that was never checked cannot count as within limits.
-    if (!checks.length || result.warnings.length || result.obstaclesAbove
+    if (!checks.length || result.warnings.length || landWarnings.length || result.obstaclesAbove
         || checks.some((c) => c.level === 'warn')) return 'warn';
     return 'ok';
 }
@@ -77,7 +79,7 @@ function limitsLine(settings: Settings, f: ReportFormat): string {
 
 export function buildReport(input: ReportInput): string {
     const { result: r, settings: s, weather: w, format: f } = input;
-    const status = planStatus(r, w.checks);
+    const status = planStatus(r, w.checks, input.land?.warnings ?? ['Land management was not checked.']);
     const out: string[] = [
         'UAS PRE-FLIGHT',
         `${localStamp(input.at)} local (${zulu(input.at)})`,
@@ -86,6 +88,7 @@ export function buildReport(input: ReportInput): string {
 
     const flags = [
         ...r.warnings,
+        ...(input.land ? input.land.warnings : ['Land management was not checked.']),
         ...(r.obstaclesAbove ? [`${r.obstaclesAbove} obstacle(s) reach the planned altitude.`] : []),
         ...w.checks.filter((c) => c.level !== 'ok')
             .map((c) => `${c.level === 'fail' ? 'OUT' : 'CAUTION'} ${c.label}: ${c.value}${c.note ? ` (${c.note})` : ''}`),
@@ -123,7 +126,8 @@ export function buildReport(input: ReportInput): string {
         `UAS No-Fly: ${list(r.nsufr)}`,
         `Airspace: ${list(r.airspace)}`,
         `Special use: ${list(r.sua)}`,
-        `NOTAMs: ${list(r.notams)}`
+        `NOTAMs: ${list(r.notams)}`,
+        `Land management: ${input.land ? input.land.summary || 'none listed' : 'not checked'}`
     );
 
     out.push('', 'WEATHER');

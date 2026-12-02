@@ -10,6 +10,7 @@ import {
 import { airportName, obstacleDetail, ICON_HOME, ICON_TARGET, type AirAwareLayers, type ObstacleRow, type PlanHazardKind } from './layers.ts';
 import { runtime } from './runtime.ts';
 import { clearWeather } from './weather.ts';
+import { clearLand } from './land-data.ts';
 import { fmtDist, fmtH } from './units.ts';
 import { state, type Detail, type PlanGridSquare, type PlanObstacle, type PlanResult, type PlanUasCell } from './store.ts';
 
@@ -386,6 +387,7 @@ export function clearPlan(): void {
     state.plan.computing = false;
     state.plan.authNumber = undefined;
     clearWeather();
+    clearLand();
     if (runtime.map) runtime.map.getCanvas().style.cursor = '';
     runtime.layers?.setPlanHazards({ type: 'FeatureCollection', features: [] });
     runtime.layers?.setIslands({ type: 'FeatureCollection', features: [] });
