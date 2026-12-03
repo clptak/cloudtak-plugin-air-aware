@@ -37,7 +37,7 @@
         </label>
         <div class='small text-secondary'>
             Thunderstorms and freezing precipitation always alarm. A low temperature / dew point
-            spread is out of limits at {{ wxFormat.temp(ICING_TEMP_F) }} or colder.
+            spread is a caution; below {{ wxFormat.temp(ICING_TEMP_F) }} it is flagged as an icing risk.
         </div>
     </div>
 </template>

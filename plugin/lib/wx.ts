@@ -66,8 +66,8 @@ export const DEFAULT_WX_LIMITS: WxLimits = {
     maxStationMi: 20
 };
 
-/** Spread alarms become out-of-limits at or below this temperature: frost and icing. */
-export const ICING_TEMP_F = 38;
+/** Below this temperature a spread alarm reads as icing risk instead of fog. Still a caution. */
+export const ICING_TEMP_F = 30;
 
 export const MPH_PER_KT = 1.150779;
 
@@ -246,8 +246,8 @@ export function evaluate(v: WxValues, l: WxLimits, f: WxFormat, ctx: WxContext =
         const spread = Math.round((v.tempF - v.dewF) * 10) / 10;
         const value = `${f.temp(v.dewF)} (Δ ${f.delta(spread)})`;
         if (set(l.minSpreadF) && spread < l.minSpreadF) {
-            const icing = v.tempF <= ICING_TEMP_F;
-            add('spread', 'Dew Point', value, icing ? 'fail' : 'warn',
+            const icing = v.tempF < ICING_TEMP_F;
+            add('spread', 'Dew Point', value, 'warn',
                 `Spread under ${f.delta(l.minSpreadF)}: ${icing ? 'icing risk' : 'fog or moisture risk'}`);
         } else {
             add('spread', 'Dew Point', value);
