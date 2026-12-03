@@ -61,7 +61,7 @@
         </TablerButton>
 
         <div class='aa-land-note'>
-            The land manager is who manages the land, not who owns it. Boundaries are 1:24,000 and can be off by tens of meters. This is operational guidance, not a legal determination. Checked at Home only.
+            The land manager is who manages the land, not who owns it. Boundaries are 1:24,000 and can be off by tens of meters. This is operational guidance, not a legal determination. This section covers Home; land over the flight area is listed under Flight Area Check.
         </div>
     </section>
 </template>

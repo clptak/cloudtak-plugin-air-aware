@@ -36,8 +36,11 @@ export function hostAllowed(url: string): boolean {
     }
 }
 
-/** GET through CloudTAK's proxy. Throws on a non-2xx upstream status, with the status in the message. */
-export async function proxyGet(url: string, opts: { signal?: AbortSignal } = {}): Promise<ProxyReply> {
+/**
+ * GET through CloudTAK's proxy, or a form POST when `form` is given (a query too long for a URL).
+ * Throws on a non-2xx upstream status, with the status in the message.
+ */
+export async function proxyGet(url: string, opts: { signal?: AbortSignal; form?: string } = {}): Promise<ProxyReply> {
     if (!hostAllowed(url)) throw new Error(`Origin not allowed: ${url}`);
     let reply: ProxyReply;
     try {
@@ -47,8 +50,10 @@ export async function proxyGet(url: string, opts: { signal?: AbortSignal } = {})
             timeout: 20_000,
             body: {
                 url,
-                method: 'GET',
+                method: opts.form === undefined ? 'GET' : 'POST',
+                ...(opts.form === undefined ? {} : { body: opts.form }),
                 headers: {
+                    ...(opts.form === undefined ? {} : { 'Content-Type': 'application/x-www-form-urlencoded' }),
                     Accept: 'application/json, application/xml, application/gzip, */*',
                     'User-Agent': 'CloudTAK-AirAware-plugin'
                 }
@@ -84,7 +89,7 @@ async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayB
 }
 
 /** JSON from a URL. A 204 or empty body resolves `empty`. */
-export async function fetchJson<T = unknown>(url: string, empty?: T, opts: { signal?: AbortSignal } = {}): Promise<T> {
+export async function fetchJson<T = unknown>(url: string, empty?: T, opts: { signal?: AbortSignal; form?: string } = {}): Promise<T> {
     const reply = await proxyGet(url, opts);
     if (reply.status === 204) return empty as T;
     if (reply.encoding !== 'base64' && typeof reply.body !== 'string') return reply.body as T;

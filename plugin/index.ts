@@ -8,6 +8,7 @@ import AirAwarePanel from './lib/AirAwarePanel.vue';
 import DetailsView from './lib/DetailsView.vue';
 import HeaderButtons from './lib/HeaderButtons.vue';
 import { AirAwareLayers } from './lib/layers.ts';
+import { resetPicking } from './lib/pick.ts';
 import { runtime } from './lib/runtime.ts';
 import { persistSettings, state } from './lib/store.ts';
 import { FLOAT_UID, MENU_KEY, ROUTE_NAME, ROUTE_PATH } from './lib/constants.ts';
@@ -69,9 +70,9 @@ export default class AirAware implements PluginInstance {
             try { this.layers.stop(); } catch { /* map already gone */ }
         }
         this.layers = undefined;
+        resetPicking();
         runtime.map = undefined;
         runtime.layers = undefined;
-        state.plan.picking = false;
         state.details = [];
     }
 

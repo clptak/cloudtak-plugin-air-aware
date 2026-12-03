@@ -133,13 +133,13 @@
             </section>
 
             <!-- Step 2: Target -->
-            <section v-if='state.plan.home && !state.plan.target'>
+            <section v-if='state.plan.home && !state.plan.target && !state.plan.areaShape'>
                 <div class='aa-step'>
                     <IconTarget
                         :size='18'
                         stroke='1.5'
                     />
-                    Step 2 of 2 · Target / Area Of Interest
+                    Step 2 of 2 · Target Or Flight Area
                 </div>
                 <div
                     v-if='state.plan.picking === "target"'
@@ -151,7 +151,96 @@
                     />
                     Click the map to set the target, or use Home as the target.
                 </div>
-                <div class='d-flex flex-column gap-2'>
+                <div
+                    v-if='state.plan.picking === "shape"'
+                    class='alert alert-warning d-flex align-items-center gap-2 mb-2 py-2'
+                >
+                    <IconPointer
+                        :size='20'
+                        stroke='1.5'
+                    />
+                    Tap a polygon shape on the map.
+                </div>
+                <div
+                    v-if='state.plan.picking === "draw"'
+                    class='alert alert-warning mb-2 py-2'
+                >
+                    Tap the corners in order around the area. {{ state.plan.draft.length }} of {{ MAX_CORNERS }}.
+                </div>
+                <div
+                    v-if='state.plan.pickNote'
+                    class='aa-sub text-warning mb-2'
+                >
+                    {{ state.plan.pickNote }}
+                </div>
+
+                <!-- Drawing -->
+                <div
+                    v-if='state.plan.picking === "draw"'
+                    class='d-flex gap-2'
+                >
+                    <TablerButton
+                        class='btn-outline-secondary aa-action flex-fill'
+                        title='Remove the last corner'
+                        :disabled='!state.plan.draft.length'
+                        @click='undoCorner'
+                    >
+                        Undo
+                    </TablerButton>
+                    <TablerButton
+                        class='btn-success aa-action flex-fill'
+                        title='Use this outline as the flight area'
+                        :disabled='state.plan.draft.length < 3'
+                        @click='finishDrawing'
+                    >
+                        Done
+                    </TablerButton>
+                    <TablerButton
+                        class='btn-outline-secondary aa-action flex-fill'
+                        title='Throw the corners away'
+                        @click='resetPicking'
+                    >
+                        Clear
+                    </TablerButton>
+                </div>
+
+                <TablerButton
+                    v-else-if='state.plan.picking === "shape"'
+                    class='btn-outline-secondary aa-action w-100'
+                    title='Stop picking a shape'
+                    @click='resetPicking'
+                >
+                    Cancel
+                </TablerButton>
+
+                <!-- Several shapes under one tap -->
+                <div
+                    v-else-if='state.plan.choices'
+                    class='d-flex flex-column gap-2'
+                >
+                    <div class='aa-sub mt-0'>
+                        Several shapes are there. Choose one.
+                    </div>
+                    <TablerButton
+                        v-for='c in state.plan.choices'
+                        :key='c.id'
+                        class='btn-outline-primary aa-action w-100'
+                        @click='useArea(c)'
+                    >
+                        {{ c.name }} ({{ c.corners.length }} corners)
+                    </TablerButton>
+                    <TablerButton
+                        class='btn-outline-secondary aa-action w-100'
+                        @click='resetPicking'
+                    >
+                        Cancel
+                    </TablerButton>
+                </div>
+
+                <div
+                    v-else
+                    class='d-flex flex-column gap-2'
+                >
                     <TablerButton
                         v-if='state.plan.picking !== "target"'
                         class='aa-action w-100'
@@ -178,6 +267,23 @@
                         />
                         Set Home As Target
                     </TablerButton>
+                    <div class='aa-sub mb-0'>
+                        Or check a polygon area instead of a target:
+                    </div>
+                    <TablerButton
+                        class='btn-outline-primary aa-action w-100'
+                        title='Tap a polygon already on the map'
+                        @click='startAreaPick("shape")'
+                    >
+                        Use Existing Shape
+                    </TablerButton>
+                    <TablerButton
+                        class='btn-outline-primary aa-action w-100'
+                        title='Tap the corners of the area'
+                        @click='startAreaPick("draw")'
+                    >
+                        Draw Flight Area
+                    </TablerButton>
                 </div>
             </section>
 
@@ -191,9 +297,30 @@
                         />
                         Mission
                     </div>
-                    <div class='aa-sub mt-0'>
+                    <template v-if='state.plan.areaShape'>
+                        <div class='aa-sub mt-0'>
+                            Flight area: {{ state.plan.areaShape.source === 'drawn' ? 'drawn polygon' : state.plan.areaShape.name }} ({{ state.plan.areaShape.corners.length }} corners)
+                        </div>
+                        <div
+                            v-if='r?.polygon && r.polygon.nearestFt > 0'
+                            class='aa-sub text-warning'
+                        >
+                            Home is {{ fmtDist(r.polygon.nearestFt) }} outside the area. Transit to it is not checked.
+                        </div>
+                    </template>
+                    <div
+                        v-else
+                        class='aa-sub mt-0'
+                    >
                         Target {{ targetDistanceFt < 3 ? 'at Home' : `${fmtDist(targetDistanceFt)} ${compass(targetBearing)} (${Math.round(targetBearing)}°)` }}
                     </div>
+                    <TablerButton
+                        class='btn-outline-secondary aa-action w-100 mt-1'
+                        title='Choose a different target or area; Home stays'
+                        @click='dropArea'
+                    >
+                        Change Target Or Area
+                    </TablerButton>
                     <div class='aa-label'>
                         Max Distance From Operator
                     </div>
@@ -221,58 +348,60 @@
                         >
                         <span class='input-group-text'>{{ dUnit() }}</span>
                     </div>
-                    <div class='aa-label'>
-                        Target Standoff Distance
-                    </div>
-                    <TablerPillGroup
-                        v-model='standoffKey'
-                        class='aa-pills'
-                        :options='standoffOptions'
-                        :rounded='false'
-                        size='default'
-                        padding=''
-                        name='air-aware-standoff'
-                    />
-                    <div
-                        v-if='standoffKey === "custom"'
-                        class='input-group mt-1'
-                    >
-                        <input
-                            v-model.number='customStandoff'
-                            type='number'
-                            min='0'
-                            :step='metric() ? 10 : 50'
-                            class='form-control'
-                            placeholder='Standoff'
+                    <template v-if='!state.plan.areaShape'>
+                        <div class='aa-label'>
+                            Target Standoff Distance
+                        </div>
+                        <TablerPillGroup
+                            v-model='standoffKey'
+                            class='aa-pills'
+                            :options='standoffOptions'
+                            :rounded='false'
+                            size='default'
+                            padding=''
+                            name='air-aware-standoff'
+                        />
+                        <div
+                            v-if='standoffKey === "custom"'
+                            class='input-group mt-1'
                         >
-                        <span class='input-group-text'>{{ hUnit() }}</span>
-                    </div>
-                    <div class='aa-label'>
-                        Corridor Buffer
-                    </div>
-                    <TablerPillGroup
-                        v-model='bufferKey'
-                        class='aa-pills'
-                        :options='bufferOptions'
-                        :rounded='false'
-                        size='default'
-                        padding=''
-                        name='air-aware-buffer'
-                    />
-                    <div
-                        v-if='bufferKey === "custom"'
-                        class='input-group mt-1'
-                    >
-                        <input
-                            v-model.number='customBuffer'
-                            type='number'
-                            min='10'
-                            :step='metric() ? 5 : 25'
-                            class='form-control'
-                            placeholder='Buffer'
+                            <input
+                                v-model.number='customStandoff'
+                                type='number'
+                                min='0'
+                                :step='metric() ? 10 : 50'
+                                class='form-control'
+                                placeholder='Standoff'
+                            >
+                            <span class='input-group-text'>{{ hUnit() }}</span>
+                        </div>
+                        <div class='aa-label'>
+                            Corridor Buffer
+                        </div>
+                        <TablerPillGroup
+                            v-model='bufferKey'
+                            class='aa-pills'
+                            :options='bufferOptions'
+                            :rounded='false'
+                            size='default'
+                            padding=''
+                            name='air-aware-buffer'
+                        />
+                        <div
+                            v-if='bufferKey === "custom"'
+                            class='input-group mt-1'
                         >
-                        <span class='input-group-text'>{{ hUnit() }} each side</span>
-                    </div>
+                            <input
+                                v-model.number='customBuffer'
+                                type='number'
+                                min='10'
+                                :step='metric() ? 5 : 25'
+                                class='form-control'
+                                placeholder='Buffer'
+                            >
+                            <span class='input-group-text'>{{ hUnit() }} each side</span>
+                        </div>
+                    </template>
                     <div
                         v-if='r?.gimbalDeg !== undefined && r.altitudeAgl !== undefined'
                         class='aa-gimbal mt-2'
@@ -461,6 +590,10 @@
                                             class='text-warning'
                                         >· {{ r.obstaclesAbove }} at your altitude</span>
                                     </td>
+                                </tr>
+                                <tr v-if='r.areaLand'>
+                                    <td>Land</td>
+                                    <td>{{ r.areaLand.summary || 'None listed' }}<span v-if='r.areaLand.simplified'> (simplified outline, may over-report)</span></td>
                                 </tr>
                                 <tr v-if='r.tfrs.length'>
                                     <td class='text-danger'>
@@ -696,7 +829,7 @@ import {
     IconTrash
 } from '@tabler/icons-vue';
 import { LAYERS } from './constants.ts';
-import { state, DEFAULT_SETTINGS, type Pick } from './store.ts';
+import { state, DEFAULT_SETTINGS } from './store.ts';
 import { runtime } from './runtime.ts';
 import { clearPlan, computePlan, planShape, startPlan, PART_107_FT } from './planner.ts';
 import { bearing, compass, distanceM, FT_PER_M } from './geo.ts';
@@ -706,6 +839,8 @@ import WeatherSection from './WeatherSection.vue';
 import WeatherAlarms from './WeatherAlarms.vue';
 import PreflightSection from './PreflightSection.vue';
 import LandSection from './LandSection.vue';
+import { MAX_CORNERS } from './area.ts';
+import { dropArea, finishDrawing, resetPicking, startAreaPick, undoCorner, useArea } from './pick.ts';
 import { wxChecks } from './weather.ts';
 
 const tabs = [
@@ -922,6 +1057,7 @@ const targetBearing = computed(() => {
 watch(() => [
     state.plan.home?.lon, state.plan.home?.lat,
     state.plan.target?.lon, state.plan.target?.lat,
+    JSON.stringify(state.plan.areaShape), state.plan.draft.length,
     state.settings.radiusFt, state.settings.standoffFt, state.settings.corridorFt
 ], () => drawPlan());
 
@@ -929,6 +1065,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 watch(() => [
     state.plan.home?.lon, state.plan.home?.lat,
     state.plan.target?.lon, state.plan.target?.lat,
+    JSON.stringify(state.plan.areaShape),
     state.plan.mode,
     state.plan.givenAltitudeAgl,
     state.settings.radiusFt,
@@ -984,19 +1121,19 @@ function pickClass(which: 'home' | 'target'): string {
     return state.plan[which] ? 'btn-outline-primary' : 'btn-primary';
 }
 
-function pick(which: Exclude<Pick, false>): void {
+function pick(which: 'home' | 'target'): void {
     state.plan.picking = state.plan.picking === which ? false : which;
     if (runtime.map) runtime.map.getCanvas().style.cursor = state.plan.picking ? 'crosshair' : '';
 }
 
 function cancelPick(): void {
-    state.plan.picking = false;
-    if (runtime.map) runtime.map.getCanvas().style.cursor = '';
+    resetPicking();
 }
 
 /** Work over the takeoff point itself: the target sits on Home. */
 function homeAsTarget(): void {
     if (!state.plan.home) return;
+    state.plan.areaShape = undefined;
     state.plan.picking = false;
     if (runtime.map) runtime.map.getCanvas().style.cursor = '';
     state.plan.target = { ...state.plan.home };

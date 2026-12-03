@@ -104,7 +104,7 @@ test('report carries the land line and flags land warnings', () => {
     assert.ok(text.includes('Result: CAUTION'));
     assert.ok(text.includes('FLAGGED'));
     assert.ok(text.includes(SEEK_TEXT));
-    assert.ok(text.includes('Land management: Land manager: National Park Service'));
+    assert.ok(text.includes('Land management at Home: Land manager: National Park Service'));
 });
 
 test('report without a land lookup says it was not checked', () => {
@@ -118,5 +118,5 @@ test('report without a land lookup says it was not checked', () => {
         weather: { checks: wxOk, edited: false }, format: fmt
     });
     assert.ok(text.includes('Land management was not checked.'));
-    assert.ok(text.includes('Land management: not checked'));
+    assert.ok(text.includes('Land management at Home: not checked'));
 });

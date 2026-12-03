@@ -18,7 +18,8 @@ export interface ReportFormat extends WxFormat {
 export interface ReportInput {
     at: Date;
     home: { lon: number; lat: number };
-    target: { lon: number; lat: number };
+    /** Absent for a polygon area. */
+    target?: { lon: number; lat: number };
     result: PlanResult;
     settings: Settings;
     weather: {
@@ -100,17 +101,22 @@ export function buildReport(input: ReportInput): string {
     out.push(
         '', 'PLAN',
         `Home: ${point(input.home)}`,
-        `Target: ${point(input.target)} (${f.dist(r.targetDistanceFt)}, ${Math.round(r.targetBearing)}° from Home)`,
+        ...(r.polygon ? [
+            `Flight area: polygon, ${r.polygon.source === 'drawn' ? 'drawn in the planner' : `from shape "${r.polygon.name}"`}, ${r.polygon.corners} corners`,
+            r.polygon.nearestFt > 0
+                ? `Home is outside the area, ${f.dist(r.polygon.nearestFt)} from its nearest edge. Transit from Home to the area was NOT checked.`
+                : 'Home is inside the area.'
+        ] : input.target ? [`Target: ${point(input.target)} (${f.dist(r.targetDistanceFt ?? 0)}, ${Math.round(r.targetBearing ?? 0)}° from Home)`] : []),
         `Altitude: ${r.altitudeAgl === undefined ? 'none' : `${f.height(r.altitudeAgl)} above Home`}${r.clamped ? ' (lowered to the maximum)' : ''}`,
         `Maximum: ${r.allowedMaxAgl === undefined ? 'unknown' : f.height(r.allowedMaxAgl)}${r.raisedBy ? ' (raised to clear an obstacle)' : ''}`,
         `Furthest from Home: ${f.dist(r.maxReachFt)} (operating range ${f.dist(s.radiusFt)})`,
-        `Standoff: ${f.dist(s.standoffFt)}, corridor ${f.dist(s.corridorFt)} each side`
+        ...(r.polygon ? [] : [`Standoff: ${f.dist(s.standoffFt)}, corridor ${f.dist(s.corridorFt)} each side`])
     );
     if (r.gimbalDeg !== undefined && r.slantRangeFt !== undefined) {
         out.push(`Gimbal: ${-r.gimbalDeg}°, slant range ${f.dist(r.slantRangeFt)}`);
     }
     if (r.transitMin !== undefined) {
-        out.push(`Transit: ${r.transitMin.toFixed(1)} min${r.onStationMin === undefined ? '' : `, on station ${Math.max(0, r.onStationMin).toFixed(1)} min`}`);
+        out.push(`Transit${r.polygon ? ' (to the furthest point)' : ''}: ${r.transitMin.toFixed(1)} min${r.onStationMin === undefined ? '' : `, on station ${Math.max(0, r.onStationMin).toFixed(1)} min`}`);
     }
 
     const list = (x: string[]): string => x.length ? x.join('; ') : 'none listed';
@@ -127,7 +133,8 @@ export function buildReport(input: ReportInput): string {
         `Airspace: ${list(r.airspace)}`,
         `Special use: ${list(r.sua)}`,
         `NOTAMs: ${list(r.notams)}`,
-        `Land management: ${input.land ? input.land.summary || 'none listed' : 'not checked'}`
+        `Land management at Home: ${input.land ? input.land.summary || 'none listed' : 'not checked'}`,
+        `Land management in the flight area: ${r.areaLand ? `${r.areaLand.summary || 'none listed'}${r.areaLand.simplified ? ' (queried with a simplified outline, may over-report)' : ''}` : 'not checked'}`
     );
 
     out.push('', 'WEATHER');
@@ -237,10 +244,35 @@ export function buildFeatures(input: FeatureInput): PreflightFeature[] {
     const shape = (color: string, fill: number): Record<string, unknown> =>
         ({ stroke: color, 'stroke-width': 2, 'stroke-opacity': 1, fill: color, 'fill-opacity': fill });
 
+    function gridFeatures(): PreflightFeature[] {
+        const out: PreflightFeature[] = [];
+        const height = input.height ?? ((ft: number) => `${ft} ft`);
+        const all = input.grid ?? [];
+        const grid = all.length > MAX_GRID ? all.filter((c) => c.inFlight) : all;
+        for (const c of grid) {
+            const square = make('', { type: 'Polygon', coordinates: [c.ring] }, {
+                ...shape(c.color, c.ceilingFt <= 0 ? 0.35 : 0.22),
+                'stroke-width': 1,
+                remarks: `FAA UAS Facility Map ceiling ${height(c.ceilingFt)}${c.airport ? ` (${c.airport})` : ''}, as of ${localStamp(input.at)}. Advisory only.`
+            });
+            square.properties.callsign = `UAS Grid ${height(c.ceilingFt)}`;
+            raise(square, c.ceilingFt);
+            out.push(square);
+        }
+        return out;
+    }
+
+    const home = make('UAS Home', { type: 'Point', coordinates: g.home }, marker(colors.plan, input.report));
+    const range = make('UAS Operating Range', input.range, shape(colors.plan, 0));
+    if (g.kind === 'polygon') {
+        const area = make('UAS Flight Area', g.polygon, shape(colors.plan, 0.1));
+        raise(area, input.altitudeFt);
+        return [home, range, area, ...gridFeatures()];
+    }
     const features = [
-        make('UAS Home', { type: 'Point', coordinates: g.home }, marker(colors.plan, input.report)),
+        home,
         make('UAS Target', { type: 'Point', coordinates: g.target }, marker(colors.target)),
-        make('UAS Operating Range', input.range, shape(colors.plan, 0)),
+        range,
         make('UAS Flight Corridor', g.corridor, shape(colors.plan, 0.1)),
         make('UAS Standoff Ring', g.ring, shape(colors.target, 0.05)),
         make('UAS Track', { type: 'LineString', coordinates: [g.home, g.standoff] }, {
@@ -254,19 +286,7 @@ export function buildFeatures(input: FeatureInput): PreflightFeature[] {
     if (g.standoffM > 0) {
         features.push(make('UAS Standoff', { type: 'Point', coordinates: g.standoff }, marker(colors.plan)));
     }
-    const height = input.height ?? ((ft: number) => `${ft} ft`);
-    const all = input.grid ?? [];
-    const grid = all.length > MAX_GRID ? all.filter((c) => c.inFlight) : all;
-    for (const c of grid) {
-        const square = make('', { type: 'Polygon', coordinates: [c.ring] }, {
-            ...shape(c.color, c.ceilingFt <= 0 ? 0.35 : 0.22),
-            'stroke-width': 1,
-            remarks: `FAA UAS Facility Map ceiling ${height(c.ceilingFt)}${c.airport ? ` (${c.airport})` : ''}, as of ${localStamp(input.at)}. Advisory only.`
-        });
-        square.properties.callsign = `UAS Grid ${height(c.ceilingFt)}`;
-        raise(square, c.ceilingFt);
-        features.push(square);
-    }
+    features.push(...gridFeatures());
     // Target on Home: no track to draw.
     return features.filter((f) => f.geometry.type !== 'LineString'
         || f.geometry.coordinates[0].join() !== f.geometry.coordinates[1].join());

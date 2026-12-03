@@ -182,7 +182,7 @@ watch(() => [state.plan.result?.computedAt, state.plan.authNumber, JSON.stringif
     error.value = '';
     warning.value = '';
 });
-watch(() => [state.plan.home?.lat, state.plan.home?.lon, state.plan.target?.lat, state.plan.target?.lon], () => {
+watch(() => [state.plan.home?.lat, state.plan.home?.lon, state.plan.target?.lat, state.plan.target?.lon, JSON.stringify(state.plan.areaShape)], () => {
     note.value = '';
 });
 
@@ -204,7 +204,7 @@ onMounted(() => { void loadMissions(); });
 
 function report(at: Date): string {
     const { home, target, result } = state.plan;
-    if (!home || !target || !result) return '';
+    if (!home || (!target && !state.plan.areaShape) || !result) return '';
     const w = state.weather;
     return buildReport({
         at, home, target, result,

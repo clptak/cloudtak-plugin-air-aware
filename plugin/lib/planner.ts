@@ -10,7 +10,9 @@ import {
 import { airportName, obstacleDetail, ICON_HOME, ICON_TARGET, type AirAwareLayers, type ObstacleRow, type PlanHazardKind } from './layers.ts';
 import { runtime } from './runtime.ts';
 import { clearWeather } from './weather.ts';
-import { clearLand } from './land-data.ts';
+import { clearLand, readAreaLand } from './land-data.ts';
+import { closed, nearestM } from './area.ts';
+import { resetPicking } from './pick.ts';
 import { fmtDist, fmtH } from './units.ts';
 import { state, type Detail, type PlanGridSquare, type PlanObstacle, type PlanResult, type PlanUasCell } from './store.ts';
 
@@ -23,7 +25,8 @@ const RESERVE = 0.2;
 const GRID = 40;
 const UAS_PER_DEG = 120;
 
-export interface PlanGeometry {
+export interface CorridorGeometry {
+    kind: 'corridor';
     home: LL;
     target: LL;
     /** Where the aircraft holds, on the Home side of the target. */
@@ -38,8 +41,21 @@ export interface PlanGeometry {
     area: Area;
 }
 
+export interface PolygonGeometry {
+    kind: 'polygon';
+    home: LL;
+    polygon: Polygon;
+    area: Area;
+}
+
+export type PlanGeometry = CorridorGeometry | PolygonGeometry;
+
 export function planGeometry(): PlanGeometry | undefined {
     const p = state.plan;
+    if (p.home && p.areaShape) {
+        const polygon: Polygon = { type: 'Polygon', coordinates: [closed(p.areaShape.corners)] };
+        return { kind: 'polygon', home: [p.home.lon, p.home.lat], polygon, area: makeArea([polygon]) };
+    }
     if (!p.home || !p.target) return undefined;
     const s = state.settings;
     const home: LL = [p.home.lon, p.home.lat];
@@ -53,7 +69,7 @@ export function planGeometry(): PlanGeometry | undefined {
     // Standoff 0 (overhead): a small 10 ft ring still marks the target.
     const ring = circle(target, wantM > 0 ? wantM : 10 * M_PER_FT);
     const orbit = circle(target, wantM + halfW);
-    return { home, target, standoff, standoffM, corridor: corridorPoly, ring, orbit, area: makeArea([corridorPoly, orbit]) };
+    return { kind: 'corridor', home, target, standoff, standoffM, corridor: corridorPoly, ring, orbit, area: makeArea([corridorPoly, orbit]) };
 }
 
 /** What the plan layer draws: range ring, flight area, track and the three points. */
@@ -68,10 +84,19 @@ export function planShape(): FeatureCollection {
         properties: { color: COLORS.plan, ring: true }
     });
     const g = planGeometry();
-    if (g) {
-        // The planned altitude, once computed, raises the flight area in the 3D view.
-        const alt = state.plan.result?.altitudeAgl;
-        const raised = alt ? { topM: alt * M_PER_FT } : {};
+    // The planned altitude, once computed, raises the flight area in the 3D view.
+    const alt = state.plan.result?.altitudeAgl;
+    const raised = alt ? { topM: alt * M_PER_FT } : {};
+    if (p.draft.length) {
+        if (p.draft.length > 1) {
+            const line = p.draft.length > 2 ? closed(p.draft) : p.draft;
+            features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: { color: COLORS.target } });
+        }
+        p.draft.forEach((c, i) => features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { color: COLORS.target, radius: 5, label: String(i + 1) } }));
+    }
+    if (g?.kind === 'polygon') {
+        features.push({ type: 'Feature', geometry: g.polygon, properties: { color: COLORS.plan, ...raised } });
+    } else if (g) {
         features.push(
             { type: 'Feature', geometry: g.corridor, properties: { color: COLORS.plan, ...raised } },
             { type: 'Feature', geometry: g.ring, properties: { color: COLORS.target, ...raised } },
@@ -147,18 +172,28 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
     // Start the restriction loads while the terrain is read.
     const box = { s: south, w: west, n: north, e: east, zoom: 20, center: [(west + east) / 2, (south + north) / 2] as LL };
     const hazardJob = layers.loadForPlan(box, bag);
+    const landJob = readAreaLand(g.area.polygons.map((poly) => poly.coordinates[0] as LL[]));
 
     // ---- terrain ----
-    const { sampler, tried } = await groundSampler(map, south, west, north, east);
+    // Home can lie outside a polygon area, and everything is measured from the ground there.
+    const { sampler, tried } = await groundSampler(map, Math.min(south, g.home[1]), Math.min(west, g.home[0]),
+        Math.max(north, g.home[1]), Math.max(east, g.home[0]));
     const groundFt = (lon: number, lat: number): number | null => sampler ? sampler.sample(lon, lat) : null;
     const homeGround = groundFt(g.home[0], g.home[1]);
-    const targetGround = groundFt(g.target[0], g.target[1]);
+    const targetGround = g.kind === 'corridor' ? groundFt(g.target[0], g.target[1]) : null;
     const samples: Array<{ lon: number; lat: number; ft: number }> = [];
     for (let i = 0; i < GRID; i++) {
         for (let j = 0; j < GRID; j++) {
             const lat = south + (north - south) * (i + 0.5) / GRID;
             const lon = west + (east - west) * (j + 0.5) / GRID;
             if (!inArea([lon, lat], g.area)) continue;
+            const ft = groundFt(lon, lat);
+            if (ft !== null) samples.push({ lon, lat, ft });
+        }
+    }
+    // A thin polygon can fall between the grid points: its corners are always read.
+    if (g.kind === 'polygon') {
+        for (const [lon, lat] of g.polygon.coordinates[0]) {
             const ft = groundFt(lon, lat);
             if (ft !== null) samples.push({ lon, lat, ft });
         }
@@ -174,13 +209,20 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
     const drop = rel.length ? Math.min(0, ...rel.map((q) => q.rel)) : undefined;
 
     // ---- distances and timing ----
-    const targetDistanceFt = distanceM(g.home, g.target) * FT_PER_M;
-    const standoffDistanceFt = distanceM(g.home, g.standoff) * FT_PER_M;
+    const targetDistanceFt = g.kind === 'corridor' ? distanceM(g.home, g.target) * FT_PER_M : undefined;
+    const standoffDistanceFt = g.kind === 'corridor' ? distanceM(g.home, g.standoff) * FT_PER_M : undefined;
     let maxReachM = 0;
     for (const poly of g.area.polygons) {
         for (const q of poly.coordinates[0]) maxReachM = Math.max(maxReachM, distanceM(g.home, [q[0], q[1]]));
     }
     const maxReachFt = maxReachM * FT_PER_M;
+    const shape = state.plan.areaShape;
+    const polygon = g.kind === 'polygon' && shape ? {
+        source: shape.source,
+        name: shape.name,
+        corners: shape.corners.length,
+        nearestFt: nearestM(g.home, shape.corners) * FT_PER_M
+    } : undefined;
     if (maxReachFt > s.radiusFt) {
         warnings.push(`The flight area reaches ${fmtDist(maxReachFt)} from Home, past your ${fmtDist(s.radiusFt)} operating range.`);
     }
@@ -316,7 +358,7 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
     // ---- mission timing ----
     let slantRangeFt: number | undefined;
     let gimbalDeg: number | undefined;
-    if (altitudeAgl !== undefined) {
+    if (altitudeAgl !== undefined && g.kind === 'corridor') {
         const tRel = targetGround !== null && homeGround !== null ? targetGround - homeGround : 0;
         const standoffFt = g.standoffM * FT_PER_M;
         slantRangeFt = Math.sqrt(standoffFt ** 2 + (altitudeAgl - tRel) ** 2);
@@ -326,12 +368,17 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
     let transitMin: number | undefined;
     let onStationMin: number | undefined;
     if (s.cruiseMph > 0) {
-        transitMin = (standoffDistanceFt / 5280) / s.cruiseMph * 60;
+        // A polygon has no target: time the farthest point of it.
+        transitMin = ((standoffDistanceFt ?? maxReachFt) / 5280) / s.cruiseMph * 60;
         if (s.enduranceMin > 0) {
             onStationMin = s.enduranceMin * (1 - RESERVE) - 2 * transitMin;
             if (onStationMin <= 0) warnings.push('The round trip uses all the usable battery: no time on station.');
         }
     }
+
+    // ---- land over the flight area ----
+    const land = await landJob;
+    warnings.push(...land.warnings);
 
     const result: PlanResult = {
         computedAt: new Date().toISOString(),
@@ -343,7 +390,9 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
         dropFt: drop,
         samples: samples.length,
         targetDistanceFt,
-        targetBearing: bearing(g.home, g.target),
+        targetBearing: g.kind === 'corridor' ? bearing(g.home, g.target) : undefined,
+        polygon,
+        areaLand: { summary: land.summary, simplified: land.simplified },
         standoffDistanceFt,
         maxReachFt,
         slantRangeFt,
@@ -382,7 +431,8 @@ export async function computePlan(map: MLMap, layers: AirAwareLayers): Promise<P
 export function clearPlan(): void {
     state.plan.home = undefined;
     state.plan.target = undefined;
-    state.plan.picking = false;
+    state.plan.areaShape = undefined;
+    resetPicking();
     state.plan.result = undefined;
     state.plan.computing = false;
     state.plan.authNumber = undefined;

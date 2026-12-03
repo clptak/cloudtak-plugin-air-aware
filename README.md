@@ -53,8 +53,8 @@ Settings (layers, obstacle filters, planner numbers) are stored per browser.
 ### Differences from the ATAK plugin
 
 - No offline tile store. The plugin keeps fetched data in memory for the session (manifests for hours, NSUFR for an hour, TFRs for 5 minutes, NOTAMs for 3 minutes, unchanged tiles until the manifest changes).
-- Land management is read at Home only (not along the corridor or ring). It lists who manages the land, not who owns it; boundaries are 1:24,000. Every finding is a caution, never "out of limits". Operational guidance, not a legal determination.
-- The planner uses a Home-to-target corridor and target ring and works in ft above Home. Drawn-polygon plan areas, "make a geofence from a restriction", and the LAANC / DroneZone / Flight Service links are not included.
+- Land management is read at Home and over the flight area. It lists who manages the land, not who owns it; boundaries are 1:24,000. Every finding is a caution, never "out of limits". Operational guidance, not a legal determination.
+- The planner uses a Home-to-target corridor and target ring and works in ft above Home. Instead of a target, the flight area can be a polygon: an existing shape tapped on the map, or one drawn in the planner (3 to 50 corners). Transit from Home to a polygon is not checked. "Make a geofence from a restriction", and the LAANC / DroneZone / Flight Service links are not included.
 - Terrain comes from CloudTAK's terrain (DEM overlay or the server's Default Terrain), not ATAK's elevation data.
 - 3D volumes start at the map's ground plane and are not corrected for terrain. Read the published numbers on the details page.
 
@@ -149,9 +149,9 @@ All requests go through `POST /api/proxy` as the signed-in user (`plugin/lib/egr
 | Special Flight Rules Airspace | `services6.arcgis.com/…/Airspace/FeatureServer/0` (TYPE_CODE SATA) |
 | TFR list / detail | `tfr.faa.gov/tfrapi/exportTfrList`, `tfr.faa.gov/download/detail_<id>.xml` |
 | METARs | `aviationweather.gov/api/data/metar?bbox=…` |
-| Land manager at Home | `gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1` (point query, `ADMIN_AGENCY_CODE`) |
-| Wilderness at Home | `services1.arcgis.com/IAQQkLXctKHrf8Av/…/Designated_Wilderness/FeatureServer/0` (point query) |
-| USFS ranger district at Home | `apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RangerDistricts_03/MapServer/0` (point query) |
+| Land manager | `gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1` (point and polygon queries, `ADMIN_AGENCY_CODE`) |
+| Wilderness | `services1.arcgis.com/IAQQkLXctKHrf8Av/…/Designated_Wilderness/FeatureServer/0` (point and polygon queries) |
+| USFS ranger district | `apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RangerDistricts_03/MapServer/0` (point and polygon queries) |
 
 ## Core imports
 

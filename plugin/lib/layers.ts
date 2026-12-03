@@ -15,6 +15,7 @@ import { keysFor, loadMetars, loadNsufr, loadSfra, loadTfrs, manifest, packFile,
 import { circle, emptyCollection, esriRings, fmtTime, M_PER_FT } from './geo.ts';
 import { tfrActive, vertText, type Tfr } from './tfr.ts';
 import { planShape } from './planner.ts';
+import { areaClick } from './pick.ts';
 import { fmtH } from './units.ts';
 import { layersToRaise } from './stack.ts';
 
@@ -899,10 +900,15 @@ export class AirAwareLayers {
 
     private click(e: MapMouseEvent): void {
         const pick = state.plan.picking;
+        if (pick === 'shape' || pick === 'draw') {
+            areaClick(this.map, e);
+            return;
+        }
         if (pick) {
+            if (pick === 'target') state.plan.areaShape = undefined;
             state.plan[pick] = { lon: e.lngLat.lng, lat: e.lngLat.lat };
             // Guided flow: after Home, go straight on to the target unless one is already set.
-            if (pick === 'home' && !state.plan.target) {
+            if (pick === 'home' && !state.plan.target && !state.plan.areaShape) {
                 state.plan.picking = 'target';
             } else {
                 state.plan.picking = false;
@@ -1020,9 +1026,9 @@ function isCotPoint(f: { layer?: { id?: string; type?: string }; geometry?: { ty
     return f.geometry?.type === 'Point' && (f.layer?.type === 'circle' || f.layer?.type === 'symbol');
 }
 
-/** A flight plan is up once both Home and the target are set. */
+/** A flight plan is up once Home and either the target or a polygon area are set. */
 export function planActive(): boolean {
-    return Boolean(state.plan.home && state.plan.target);
+    return Boolean(state.plan.home && (state.plan.target || state.plan.areaShape));
 }
 
 function notamColor(kind: string): string {

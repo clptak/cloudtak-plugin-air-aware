@@ -1,14 +1,22 @@
-/** Land management at Home: three point queries through the plugin proxy, read as soon as Home is set. */
+/**
+ * Land management through the plugin proxy: point queries at Home, read as soon as Home is set,
+ * and polygon queries over the flight area, read when the plan is computed.
+ */
 import { computed } from 'vue';
 import { fetchJson } from './egress.ts';
-import { assess, type LandAssessment, type LandService, type RangerHit, type SmaHit, type WildernessHit } from './land.ts';
+import { queryRing, type LL } from './area.ts';
+import { assess, type LandAssessment, type LandInput, type LandService, type RangerHit, type SmaHit, type WildernessHit } from './land.ts';
 import { state } from './store.ts';
 
 const SMA = 'https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1/query';
 const WILDERNESS = 'https://services1.arcgis.com/IAQQkLXctKHrf8Av/ArcGIS/rest/services/Designated_Wilderness/FeatureServer/0/query';
 const RANGER = 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RangerDistricts_03/MapServer/0/query';
 
+/** Most pages read for one area query before it counts as unread. */
+const MAX_PAGES = 5;
+
 interface ArcReply {
+    exceededTransferLimit?: boolean;
     features?: Array<{ attributes: Record<string, unknown> }>;
     error?: { message?: string; details?: string[] };
 }
@@ -39,25 +47,89 @@ async function query(base: string, lon: number, lat: number, fields: string): Pr
     return reply.features.map((f) => f.attributes || {});
 }
 
-export const readSma = async (lon: number, lat: number): Promise<SmaHit[]> =>
-    (await query(SMA, lon, lat, 'ADMIN_AGENCY_CODE,ADMIN_UNIT_NAME,ADMIN_ST')).map((a) => ({
-        code: str(a.ADMIN_AGENCY_CODE), unit: str(a.ADMIN_UNIT_NAME), state: str(a.ADMIN_ST)
-    }));
+/** Longer query URLs go as a form POST: the wilderness service refuses them (seen at about 3.3 KB). */
+const MAX_GET_URL = 1900;
+/** The plan waits on the area check no longer than this per service. */
+const AREA_TIMEOUT_MS = 25_000;
 
-export const readWilderness = async (lon: number, lat: number): Promise<WildernessHit[]> =>
-    (await query(WILDERNESS, lon, lat, 'NAME,Agency,STATE,URL')).map((a) => ({
-        name: str(a.NAME) || 'Unnamed', agency: str(a.Agency), state: str(a.STATE), url: str(a.URL)
-    }));
+function within<T>(job: Promise<T>, ms: number): Promise<T> {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timed out')), ms);
+        job.then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+}
 
-export const readRanger = async (lon: number, lat: number): Promise<RangerHit[]> =>
-    (await query(RANGER, lon, lat, 'forestname,districtname')).map((a) => ({
-        forest: str(a.forestname), district: str(a.districtname)
-    }));
+/** Every feature touching a polygon, paged. A partial answer is a failure, never a short list. */
+async function queryArea(base: string, ring: LL[], fields: string): Promise<Attrs[]> {
+    const out: Attrs[] = [];
+    for (let page = 0; page < MAX_PAGES; page++) {
+        const form = new URLSearchParams({
+            geometry: JSON.stringify({ rings: [ring], spatialReference: { wkid: 4326 } }),
+            geometryType: 'esriGeometryPolygon',
+            inSR: '4326',
+            spatialRel: 'esriSpatialRelIntersects',
+            outFields: fields,
+            returnGeometry: 'false',
+            ...(page ? { resultOffset: String(out.length) } : {}),
+            f: 'json'
+        }).toString();
+        const url = `${base}?${form}`;
+        const reply = url.length <= MAX_GET_URL
+            ? await fetchJson<ArcReply>(url)
+            : await fetchJson<ArcReply>(base, undefined, { form });
+        if (!reply || reply.error || !Array.isArray(reply.features)) {
+            throw new Error(reply?.error?.message || 'Unexpected reply');
+        }
+        out.push(...reply.features.map((f) => f.attributes || {}));
+        if (!reply.exceededTransferLimit) return out;
+        if (!reply.features.length) break;
+    }
+    throw new Error('Too many results to read for this area');
+}
+
+const SERVICES = {
+    manager: { url: SMA, fields: 'ADMIN_AGENCY_CODE,ADMIN_UNIT_NAME,ADMIN_ST' },
+    wilderness: { url: WILDERNESS, fields: 'NAME,Agency,STATE,URL' },
+    ranger: { url: RANGER, fields: 'forestname,districtname' }
+} as const;
+
+const toSma = (a: Attrs): SmaHit => ({ code: str(a.ADMIN_AGENCY_CODE), unit: str(a.ADMIN_UNIT_NAME), state: str(a.ADMIN_ST) });
+const toWilderness = (a: Attrs): WildernessHit => ({ name: str(a.NAME) || 'Unnamed', agency: str(a.Agency), state: str(a.STATE), url: str(a.URL) });
+const toRanger = (a: Attrs): RangerHit => ({ forest: str(a.forestname), district: str(a.districtname) });
+
+/** The three services read with one query function. One failing is recorded in `failed`; the others stand. */
+async function readAll(read: (url: string, fields: string) => Promise<Attrs[]>): Promise<LandInput> {
+    const names: LandService[] = ['manager', 'wilderness', 'ranger'];
+    const done = await Promise.allSettled(names.map((n) => read(SERVICES[n].url, SERVICES[n].fields)));
+    const out: LandInput = { failed: {} };
+    done.forEach((r, i) => {
+        const name = names[i];
+        if (r.status === 'rejected') out.failed[name] = message(r.reason);
+        else if (name === 'manager') out.sma = r.value.map(toSma);
+        else if (name === 'wilderness') out.wilderness = r.value.map(toWilderness);
+        else out.ranger = r.value.map(toRanger);
+    });
+    return out;
+}
+
+/** The last area read cleanly, so replanning the same area does not ask again. */
+let lastArea: { key: string; input: LandInput } | undefined;
+
+/** Land over a flight area made of one or more polygons (their corners). */
+export async function readAreaLand(polygons: LL[][]): Promise<LandAssessment & { simplified: boolean }> {
+    const rings = polygons.map(queryRing);
+    const key = JSON.stringify(rings);
+    const input = lastArea?.key === key ? lastArea.input : await readAll(async (url, fields) =>
+        (await within(Promise.all(rings.map((r) => queryArea(url, r.ring, fields))), AREA_TIMEOUT_MS)).flat());
+    if (!Object.keys(input.failed).length) lastArea = { key, input };
+    return { ...assess(input, 'area'), simplified: rings.some((r) => r.simplified) };
+}
 
 let seq = 0;
 
 export function clearLand(): void {
     seq++;
+    lastArea = undefined;
     state.land = { loading: false, failed: {} };
 }
 
@@ -76,27 +148,9 @@ export async function loadLand(force = false): Promise<void> {
     // Another place's land must never stand in for this one.
     state.land = { loading: true, failed: {}, key };
     const { lon, lat } = home;
-    const jobs: Array<[LandService, Promise<unknown>]> = [
-        ['manager', readSma(lon, lat)],
-        ['wilderness', readWilderness(lon, lat)],
-        ['ranger', readRanger(lon, lat)]
-    ];
-    const done = await Promise.allSettled(jobs.map(([, p]) => p));
+    const read = await readAll((url, fields) => query(url, lon, lat, fields));
     if (mine !== seq) return;
-    const next: typeof state.land = { loading: false, failed: {}, key };
-    done.forEach((r, i) => {
-        const name = jobs[i][0];
-        if (r.status === 'rejected') {
-            next.failed[name] = message(r.reason);
-        } else if (name === 'manager') {
-            next.sma = r.value as SmaHit[];
-        } else if (name === 'wilderness') {
-            next.wilderness = r.value as WildernessHit[];
-        } else {
-            next.ranger = r.value as RangerHit[];
-        }
-    });
-    state.land = next;
+    state.land = { ...read, loading: false, key };
 }
 
 /** Rows, warnings and the report line for what has been read; undefined before any lookup. */

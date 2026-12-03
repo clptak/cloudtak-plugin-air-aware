@@ -125,41 +125,53 @@ function managerLabel(h: SmaHit, cls: LandClass): string {
     return h.unit && h.unit.trim() ? `${cls.label} (${h.unit.trim()})` : cls.label;
 }
 
-export function assess(input: LandInput): LandAssessment {
+export type LandScope = 'home' | 'area';
+
+const uniqueBy = <T>(list: T[], key: (x: T) => string): T[] => [...new Map(list.map((x) => [key(x), x])).values()];
+
+/**
+ * At Home, wilderness takes precedence and the manager warning is not repeated. Over an area the
+ * wilderness may cover only part of it, so every warning manager is still raised, wilderness first.
+ */
+export function assess(input: LandInput, scope: LandScope = 'home'): LandAssessment {
+    const where = scope === 'home' ? 'at Home' : 'in the flight area';
     const rows: LandRow[] = [];
     const warnings: string[] = [];
     const summary: string[] = [];
     const failed = (Object.keys(input.failed) as LandService[]);
 
-    const wild = input.wilderness ?? [];
+    const wild = uniqueBy(input.wilderness ?? [], (w) => `${w.name}|${w.agency}`);
     for (const w of wild) {
         const name = /wilderness/i.test(w.name) ? w.name : `${w.name} Wilderness`;
         const agency = w.agency ? ` (${w.agency})` : '';
         rows.push({ label: 'Wilderness', value: `${name}${agency}`, level: 'warn', note: WILDERNESS_TEXT });
-        warnings.push(`Wilderness at Home: ${name}${agency}. ${WILDERNESS_TEXT}`);
+        warnings.push(`Wilderness ${where}: ${name}${agency}. ${WILDERNESS_TEXT}`);
         summary.push(`Wilderness: ${name}${agency}`);
     }
 
-    const sma = input.sma ?? [];
-    // Wilderness takes precedence: the manager is still listed, but its warning is not repeated.
+    const sma = uniqueBy(input.sma ?? [], (h) => `${h.code}|${h.unit}`)
+        // Warning managers first.
+        .sort((a, b) => Number(classify(b.code).warns) - Number(classify(a.code).warns));
+    const covered = scope === 'home' && wild.length > 0;
+    // Wilderness takes precedence at Home: the manager is still listed, but its warning is not repeated.
     for (const h of sma) {
         const cls = classify(h.code);
-        const warn = cls.warns && !wild.length;
+        const warn = cls.warns && !covered;
         rows.push({
             label: 'Land manager',
             value: managerLabel(h, cls),
             level: cls.warns ? 'warn' : 'ok',
-            note: cls.warns ? [cls.note, wild.length ? undefined : SEEK_TEXT].filter(Boolean).join(' ') : undefined
+            note: cls.warns ? [cls.note, covered ? undefined : SEEK_TEXT].filter(Boolean).join(' ') : undefined
         });
         summary.push(`Land manager: ${managerLabel(h, cls)}`);
-        if (warn) warnings.push(`Land manager at Home: ${managerLabel(h, cls)}. ${SEEK_TEXT}`);
+        if (warn) warnings.push(`Land manager ${where}: ${managerLabel(h, cls)}. ${SEEK_TEXT}`);
     }
     if (input.sma && !sma.length) {
-        rows.push({ label: 'Land manager', value: 'No manager found at Home', level: 'ok' });
+        rows.push({ label: 'Land manager', value: `No manager found ${where}`, level: 'ok' });
         summary.push('Land manager: none found');
     }
 
-    for (const r of input.ranger ?? []) {
+    for (const r of uniqueBy(input.ranger ?? [], (x) => `${x.district}|${x.forest}`)) {
         const name = [r.district, r.forest].filter(Boolean).join(', ');
         if (!name) continue;
         rows.push({ label: 'Ranger district', value: name, level: 'ok' });
@@ -172,7 +184,7 @@ export function assess(input: LandInput): LandAssessment {
     // Silence must not read as clear: a manager or wilderness answer that failed is flagged.
     const unread = failed.filter((k) => k !== 'ranger').map((k) => SERVICE_NAMES[k]);
     if (unread.length) {
-        warnings.push(`Land management could not be read (${uniq(unread).join(', ')}). Do not read this as clear.`);
+        warnings.push(`Land management ${where} could not be read (${uniq(unread).join(', ')}). Do not read this as clear.`);
     }
     if (failed.includes('ranger')) summary.push('USFS ranger district: could not be read');
 

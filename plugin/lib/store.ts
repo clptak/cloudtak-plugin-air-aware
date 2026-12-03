@@ -144,11 +144,15 @@ export interface PlanResult {
     dropFt?: number;
     samples: number;
 
-    /** Home to target, ft, and the bearing from Home. */
-    targetDistanceFt: number;
-    targetBearing: number;
+    /** Home to target, ft, and the bearing from Home. Absent for a polygon area. */
+    targetDistanceFt?: number;
+    targetBearing?: number;
     /** Home to the standoff point, ft. */
-    standoffDistanceFt: number;
+    standoffDistanceFt?: number;
+    /** Set when the flight area is a polygon. */
+    polygon?: { source: 'shape' | 'drawn'; name?: string; corners: number; nearestFt: number };
+    /** Land over the whole flight area; its cautions are also in `warnings`. */
+    areaLand?: { summary: string; simplified: boolean };
     /** Furthest point of the flight area from Home, ft. */
     maxReachFt: number;
     /** Line of sight from the standoff point at altitude to the target, ft. */
@@ -189,12 +193,27 @@ export interface PlanResult {
     warnings: string[];
 }
 
-export type Pick = 'home' | 'target' | false;
+export type Pick = 'home' | 'target' | 'shape' | 'draw' | false;
+
+/** A polygon flight area chosen instead of a target. */
+export interface AreaShape {
+    source: 'shape' | 'drawn';
+    /** The map object it was copied from. */
+    id?: string;
+    name?: string;
+    corners: Array<[number, number]>;
+}
 
 export interface PlanState {
     picking: Pick;
     home?: { lon: number; lat: number };
     target?: { lon: number; lat: number };
+    areaShape?: AreaShape;
+    /** Corners tapped so far while drawing. */
+    draft: Array<[number, number]>;
+    /** Shapes under one tap, for the pilot to choose between. */
+    choices?: AreaShape[];
+    pickNote?: string;
     mode: 'need' | 'given';
     /** Set My Own: altitude entered, ft above Home. */
     givenAltitudeAgl?: number;
@@ -241,6 +260,7 @@ export const state = reactive({
     details: [] as Detail[],
     plan: {
         picking: false,
+        draft: [],
         mode: 'need',
         computing: false
     } as PlanState,
