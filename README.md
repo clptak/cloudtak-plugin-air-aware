@@ -151,7 +151,7 @@ All requests go through `POST /api/proxy` as the signed-in user (`plugin/lib/egr
 | METARs | `aviationweather.gov/api/data/metar?bbox=…` |
 | Land manager | `gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1` (point and polygon queries, `ADMIN_AGENCY_CODE`) |
 | Wilderness | `services1.arcgis.com/IAQQkLXctKHrf8Av/…/Designated_Wilderness/FeatureServer/0` (point and polygon queries) |
-| USFS ranger district | `apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RangerDistricts_03/MapServer/0` (point and polygon queries) |
+| USFS ranger district | `apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RangerDistricts_03/MapServer/0` (point and polygon queries, only on Forest Service land) |
 
 ## Core imports
 

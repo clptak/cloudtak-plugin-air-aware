@@ -5,7 +5,7 @@
 import { computed } from 'vue';
 import { fetchJson } from './egress.ts';
 import { queryRing, type LL } from './area.ts';
-import { assess, type LandAssessment, type LandInput, type LandService, type RangerHit, type SmaHit, type WildernessHit } from './land.ts';
+import { assess, needsRanger, type LandAssessment, type LandInput, type LandService, type RangerHit, type SmaHit, type WildernessHit } from './land.ts';
 import { state } from './store.ts';
 
 const SMA = 'https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1/query';
@@ -97,18 +97,24 @@ const toSma = (a: Attrs): SmaHit => ({ code: str(a.ADMIN_AGENCY_CODE), unit: str
 const toWilderness = (a: Attrs): WildernessHit => ({ name: str(a.NAME) || 'Unnamed', agency: str(a.Agency), state: str(a.STATE), url: str(a.URL) });
 const toRanger = (a: Attrs): RangerHit => ({ forest: str(a.forestname), district: str(a.districtname) });
 
-/** The three services read with one query function. One failing is recorded in `failed`; the others stand. */
+/**
+ * The services read with one query function: land manager and wilderness together, then the
+ * ranger district only on Forest Service land. One failing is recorded in `failed`; the others stand.
+ */
 async function readAll(read: (url: string, fields: string) => Promise<Attrs[]>): Promise<LandInput> {
-    const names: LandService[] = ['manager', 'wilderness', 'ranger'];
-    const done = await Promise.allSettled(names.map((n) => read(SERVICES[n].url, SERVICES[n].fields)));
     const out: LandInput = { failed: {} };
-    done.forEach((r, i) => {
-        const name = names[i];
-        if (r.status === 'rejected') out.failed[name] = message(r.reason);
-        else if (name === 'manager') out.sma = r.value.map(toSma);
-        else if (name === 'wilderness') out.wilderness = r.value.map(toWilderness);
-        else out.ranger = r.value.map(toRanger);
-    });
+    const one = async <T>(name: LandService, to: (a: Attrs) => T): Promise<T[] | undefined> => {
+        try {
+            return (await read(SERVICES[name].url, SERVICES[name].fields)).map(to);
+        } catch (err) {
+            out.failed[name] = message(err);
+            return undefined;
+        }
+    };
+    const wilderness = one('wilderness', toWilderness);
+    out.sma = await one('manager', toSma);
+    if (needsRanger(out.sma)) out.ranger = await one('ranger', toRanger);
+    out.wilderness = await wilderness;
     return out;
 }
 

@@ -88,6 +88,10 @@ export interface RangerHit {
     district: string | null;
 }
 
+/** Ranger districts exist only on Forest Service land: the lookup runs only when a manager there is USFS. */
+export const needsRanger = (sma: SmaHit[] | undefined): boolean =>
+    (sma ?? []).some((h) => String(h.code ?? '').trim().toUpperCase() === 'USFS');
+
 export type LandService = 'manager' | 'wilderness' | 'ranger';
 
 export const SERVICE_NAMES: Record<LandService, string> = {

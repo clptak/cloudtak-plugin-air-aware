@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assess, classify, LAND_TABLE, SEEK_TEXT, WILDERNESS_TEXT } from '../plugin/lib/land.ts';
+import { assess, classify, LAND_TABLE, needsRanger, SEEK_TEXT, WILDERNESS_TEXT } from '../plugin/lib/land.ts';
 import { buildReport, planStatus } from '../plugin/lib/preflight.ts';
 import type { PlanResult, Settings } from '../plugin/lib/store.ts';
 import { DEFAULT_WX_LIMITS } from '../plugin/lib/wx.ts';
@@ -119,4 +119,13 @@ test('report without a land lookup says it was not checked', () => {
     });
     assert.ok(text.includes('Land management was not checked.'));
     assert.ok(text.includes('Land management at Home: not checked'));
+});
+
+test('the ranger district is looked up only on Forest Service land', () => {
+    const hit = (code: string | null) => ({ code, unit: null, state: null });
+    assert.equal(needsRanger([hit('USFS')]), true);
+    assert.equal(needsRanger([hit('BIA'), hit('usfs')]), true);
+    assert.equal(needsRanger([hit('BIA'), hit('USDA'), hit(null)]), false);
+    assert.equal(needsRanger([]), false);
+    assert.equal(needsRanger(undefined), false);
 });

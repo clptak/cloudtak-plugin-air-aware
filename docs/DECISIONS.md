@@ -8,6 +8,7 @@
   "Seek or Notify Land Management Agency." Other managers are listed only.
 - Wilderness: "A Wilderness Incursion is required by the Land Management Agency." At Home it takes
   precedence over the manager warning.
+- The USFS ranger district is looked up only when the land manager (at Home or in the flight area) is USFS.
 - Not included: PAD-US local-manager lookup, "near boundary" flag.
 
 ## Polygon flight area (Phase 2)
