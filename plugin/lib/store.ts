@@ -4,6 +4,7 @@ import type { Units } from './units.ts';
 import { DEFAULT_WX_LIMITS, type WxLimits, type WxValues } from './wx.ts';
 import type { WxStation } from './weather.ts';
 import type { LandInput } from './land.ts';
+import { DEFAULT_FRAT, type FratAnswers, type FratThresholds } from './frat.ts';
 
 const STORAGE_KEY = 'air-aware-settings-v2';
 
@@ -33,6 +34,8 @@ export interface Settings {
     units: Units;
     /** Planner: weather alarm limits. */
     weather: WxLimits;
+    /** Planner: FRAT score bands. */
+    frat: FratThresholds;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -58,7 +61,8 @@ export const DEFAULT_SETTINGS: Settings = {
     cruiseMph: 25,
     enduranceMin: 25,
     units: 'imperial',
-    weather: DEFAULT_WX_LIMITS
+    weather: DEFAULT_WX_LIMITS,
+    frat: DEFAULT_FRAT
 };
 
 function load(): Settings {
@@ -71,7 +75,8 @@ function load(): Settings {
             ...base,
             ...saved,
             layers: { ...base.layers, ...(saved.layers || {}) },
-            weather: { ...base.weather, ...(saved.weather || {}) }
+            weather: { ...base.weather, ...(saved.weather || {}) },
+            frat: { ...base.frat, ...(saved.frat || {}) }
         };
     } catch {
         return base;
@@ -221,6 +226,8 @@ export interface PlanState {
     result?: PlanResult;
     /** LAANC or waiver authorization number the pilot entered for this plan. */
     authNumber?: string;
+    /** The pilot's FRAT answers for this plan. */
+    frat: FratAnswers;
 }
 
 export interface WeatherState {
@@ -262,7 +269,8 @@ export const state = reactive({
         picking: false,
         draft: [],
         mode: 'need',
-        computing: false
+        computing: false,
+        frat: { checked: [], reviewed: false }
     } as PlanState,
     weather: { loading: false, stations: [], values: {}, edited: false } as WeatherState,
     land: { loading: false, failed: {} } as LandState,

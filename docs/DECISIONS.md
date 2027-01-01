@@ -24,6 +24,16 @@
 - Land is checked over the whole flight area for both plan types, in addition to the Home check.
 - Over an area, wilderness is listed first and every warning manager is still raised.
 
+## Flight Risk Assessment (3.5.0)
+
+- Points FRAT in the PAVE layout, modelled on the FAA sample FRATs, not a GAR (green-amber-red) worksheet.
+- Environment items are scored from the plan and weather; the pilot cannot untick them.
+- Bands: low under 10, medium from 10, high from 20, set in Settings. Medium is a caution, high is
+  out of limits, so the pilot note is required. Unreviewed questions are a caution.
+- Night and civil twilight come from the sun elevation at Home, at the time of viewing (not a planned
+  launch time).
+- Item points are fixed in code (`plugin/lib/frat.ts`), not editable in Settings.
+
 ## Implementation choices, not yet confirmed
 
 - Holes in a picked polygon are ignored (this can only over-report).

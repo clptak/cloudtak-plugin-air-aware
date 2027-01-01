@@ -651,6 +651,9 @@
             <!-- Land management at Home -->
             <LandSection v-if='state.plan.home' />
 
+            <!-- Flight risk assessment -->
+            <FratSection v-if='state.plan.home' />
+
             <!-- Report and map objects to a Data Sync -->
             <PreflightSection v-if='planOn' />
 
@@ -770,6 +773,29 @@
             >
             <WeatherAlarms />
 
+            <div class='fw-bold mt-2'>
+                Flight Risk Assessment (FRAT)
+            </div>
+            <div class='small text-secondary'>
+                A score at or above Medium is a caution; at or above High it is out of limits.
+            </div>
+            <label class='form-label mb-0'>Medium From (points)</label>
+            <input
+                v-model.number='state.settings.frat.mediumAt'
+                type='number'
+                min='1'
+                step='1'
+                class='form-control'
+            >
+            <label class='form-label mb-0'>High From (points)</label>
+            <input
+                v-model.number='state.settings.frat.highAt'
+                type='number'
+                min='1'
+                step='1'
+                class='form-control'
+            >
+
             <TablerButton
                 v-if='!confirmReset'
                 class='btn-outline-secondary aa-action w-100 mt-2'
@@ -839,6 +865,7 @@ import WeatherSection from './WeatherSection.vue';
 import WeatherAlarms from './WeatherAlarms.vue';
 import PreflightSection from './PreflightSection.vue';
 import LandSection from './LandSection.vue';
+import FratSection from './FratSection.vue';
 import { MAX_CORNERS } from './area.ts';
 import { dropArea, finishDrawing, resetPicking, startAreaPick, undoCorner, useArea } from './pick.ts';
 import { wxChecks } from './weather.ts';
