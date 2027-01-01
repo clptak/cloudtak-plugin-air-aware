@@ -165,7 +165,7 @@
                     v-if='state.plan.picking === "draw"'
                     class='alert alert-warning mb-2 py-2'
                 >
-                    Tap the corners in order around the area. {{ state.plan.draft.length }} of {{ MAX_CORNERS }}.
+                    Tap the corners in order around the area. {{ draftCorners }} of {{ MAX_CORNERS }}.
                 </div>
                 <div
                     v-if='state.plan.pickNote'
@@ -189,8 +189,8 @@
                     </TablerButton>
                     <TablerButton
                         class='btn-success aa-action flex-fill'
-                        title='Use this outline as the flight area'
-                        :disabled='state.plan.draft.length < 3'
+                        :title='drawIssue || "Use this outline as the flight area"'
+                        :disabled='Boolean(drawIssue)'
                         @click='finishDrawing'
                     >
                         Done
@@ -202,6 +202,12 @@
                     >
                         Clear
                     </TablerButton>
+                </div>
+                <div
+                    v-if='state.plan.picking === "draw" && draftCorners >= MIN_CORNERS && drawIssue'
+                    class='aa-sub text-warning mt-1'
+                >
+                    {{ drawIssue }}
                 </div>
 
                 <TablerButton
@@ -866,7 +872,7 @@ import WeatherAlarms from './WeatherAlarms.vue';
 import PreflightSection from './PreflightSection.vue';
 import LandSection from './LandSection.vue';
 import FratSection from './FratSection.vue';
-import { MAX_CORNERS } from './area.ts';
+import { corners, drawnProblem, MAX_CORNERS, MIN_CORNERS } from './area.ts';
 import { dropArea, finishDrawing, resetPicking, startAreaPick, undoCorner, useArea } from './pick.ts';
 import { wxChecks } from './weather.ts';
 
@@ -880,6 +886,10 @@ const tab = ref(planActive() ? 'plan' : 'layers');
 const OBSTACLE_TYPES = ['TOWER', 'T-L TWR', 'POLE', 'BLDG', 'WINDMILL', 'STACK', 'CRANE', 'CATENARY', 'TANK', 'ANTENNA', 'PLANT', 'RIG', 'BRIDGE', 'DAM', 'ELEVATOR', 'LGTHOUSE', 'MONUMENT', 'SIGN', 'SPIRE', 'UTILITY POLE', 'OTHER'];
 
 const planOn = computed(planActive);
+/** Distinct corners tapped: a double tap on one spot counts once, as the check counts it. */
+const draftCorners = computed(() => corners(state.plan.draft).length);
+/** Why Done cannot accept the outline yet; Done stays disabled until this is empty. */
+const drawIssue = computed(() => drawnProblem(state.plan.draft));
 const r = computed(() => state.plan.result);
 const authNumber = computed(() => state.plan.authNumber?.trim());
 /** Out-of-limit and cautionary weather, worst first. */
