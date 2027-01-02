@@ -436,6 +436,7 @@ export function clearPlan(): void {
     state.plan.result = undefined;
     state.plan.computing = false;
     state.plan.authNumber = undefined;
+    state.plan.frat = { checked: [], reviewed: false };
     clearWeather();
     clearLand();
     if (runtime.map) runtime.map.getCanvas().style.cursor = '';

@@ -5,6 +5,7 @@
 import type { PlanGridSquare, PlanResult, Settings } from './store.ts';
 import type { PlanGeometry } from './planner.ts';
 import type { Level, WxCheck, WxFormat } from './wx.ts';
+import { FRAT_LEVEL_TEXT, fratReport, fratStatus, type FratResult } from './frat.ts';
 
 type LL = [number, number];
 
@@ -37,16 +38,19 @@ export interface ReportInput {
     note?: string;
     /** Land management at Home; undefined when it was never read. */
     land?: { warnings: string[]; summary: string };
+    /** The risk assessment; undefined leaves it out of the report and the status. */
+    frat?: FratResult;
     format: ReportFormat;
 }
 
-/** The worst finding of the whole plan: airspace, altitude, obstacles and weather. */
-export function planStatus(result: PlanResult, checks: WxCheck[], landWarnings: string[] = []): Level {
+/** The worst finding of the whole plan: airspace, altitude, obstacles, weather and the FRAT. */
+export function planStatus(result: PlanResult, checks: WxCheck[], landWarnings: string[] = [], frat?: FratResult): Level {
+    const risk = frat ? fratStatus(frat) : 'ok';
     if (result.altitudeAgl === undefined || result.tfrs.length || result.nsufr.length
-        || checks.some((c) => c.level === 'fail')) return 'fail';
+        || checks.some((c) => c.level === 'fail') || risk === 'fail') return 'fail';
     // Weather that was never checked cannot count as within limits.
     if (!checks.length || result.warnings.length || landWarnings.length || result.obstaclesAbove
-        || checks.some((c) => c.level === 'warn')) return 'warn';
+        || checks.some((c) => c.level === 'warn') || risk === 'warn') return 'warn';
     return 'ok';
 }
 
@@ -80,11 +84,13 @@ function limitsLine(settings: Settings, f: ReportFormat): string {
 
 export function buildReport(input: ReportInput): string {
     const { result: r, settings: s, weather: w, format: f } = input;
-    const status = planStatus(r, w.checks, input.land?.warnings ?? ['Land management was not checked.']);
+    const status = planStatus(r, w.checks, input.land?.warnings ?? ['Land management was not checked.'], input.frat);
+    const risk = input.frat;
     const out: string[] = [
         'UAS PRE-FLIGHT',
         `${localStamp(input.at)} local (${zulu(input.at)})`,
-        `Result: ${STATUS_TEXT[status]}`
+        `Result: ${STATUS_TEXT[status]}`,
+        ...(risk ? [`FRAT: ${risk.score} ${FRAT_LEVEL_TEXT[risk.level]}`] : [])
     ];
 
     const flags = [
@@ -93,7 +99,9 @@ export function buildReport(input: ReportInput): string {
         ...(r.obstaclesAbove ? [`${r.obstaclesAbove} obstacle(s) reach the planned altitude.`] : []),
         ...w.checks.filter((c) => c.level !== 'ok')
             .map((c) => `${c.level === 'fail' ? 'OUT' : 'CAUTION'} ${c.label}: ${c.value}${c.note ? ` (${c.note})` : ''}`),
-        ...(w.checks.length ? [] : ['Weather was not checked.'])
+        ...(w.checks.length ? [] : ['Weather was not checked.']),
+        ...(risk && risk.level !== 'low' ? [`${risk.level === 'high' ? 'OUT' : 'CAUTION'} FRAT: ${risk.score} ${FRAT_LEVEL_TEXT[risk.level]}`] : []),
+        ...(risk && !risk.reviewed ? ['FRAT pilot, aircraft and external questions were not reviewed.'] : [])
     ];
     if (flags.length) out.push('', 'FLAGGED', ...flags.map((x) => `- ${x}`));
     if (input.note?.trim()) out.push('', `Pilot note: ${input.note.trim()}`);
@@ -151,6 +159,8 @@ export function buildReport(input: ReportInput): string {
     out.push(...w.checks.map((c) => `${c.label}: ${c.value}`));
     if (w.raw) out.push(w.raw);
     out.push(`Limits: ${limitsLine(s, f)}`);
+
+    if (risk) out.push('', 'RISK ASSESSMENT (FRAT)', ...fratReport(risk));
 
     out.push('', 'Advisory only. Not an authorization.');
     return out.join('\n');

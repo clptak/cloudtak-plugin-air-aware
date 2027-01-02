@@ -149,6 +149,7 @@ import { COLORS } from './constants.ts';
 import { fmtDist, fmtH, fmtRel } from './units.ts';
 import { ageMin, wxChecks, wxFormat } from './weather.ts';
 import { landAssessment } from './land-data.ts';
+import { frat } from './risk.ts';
 import { buildFeatures, buildReport, localStamp, planStatus, MAX_GRID, type PreflightFeature } from './preflight.ts';
 import { activeMissionGuid, refreshMission, sendLog, sendObjects, writableMissions, type Mission } from './datasync.ts';
 
@@ -172,11 +173,11 @@ let pending: { key: string; features: PreflightFeature[]; folder: string } | und
 const gridCount = computed(() => state.plan.result?.uasGrid?.length ?? 0);
 
 const ready = computed(() => Boolean(state.plan.result) && !state.plan.computing && !state.weather.loading && !state.land.loading);
-const status = computed(() => state.plan.result ? planStatus(state.plan.result, wxChecks.value, landAssessment.value?.warnings ?? ['Land management was not checked.']) : 'warn');
+const status = computed(() => state.plan.result ? planStatus(state.plan.result, wxChecks.value, landAssessment.value?.warnings ?? ['Land management was not checked.'], frat.value) : 'warn');
 const needsNote = computed(() => status.value !== 'ok' && !note.value.trim());
 
 // A note or preview belongs to the plan it was written for.
-watch(() => [state.plan.result?.computedAt, state.plan.authNumber, JSON.stringify(state.weather.values), state.land.key, state.land.loading], () => {
+watch(() => [state.plan.result?.computedAt, state.plan.authNumber, JSON.stringify(state.weather.values), state.land.key, state.land.loading, frat.value?.score, frat.value?.reviewed], () => {
     preview.value = '';
     sent.value = '';
     error.value = '';
@@ -219,6 +220,7 @@ function report(at: Date): string {
             error: w.error
         },
         land: landAssessment.value,
+        frat: frat.value,
         authNumber: state.plan.authNumber,
         note: note.value,
         format: { ...wxFormat, dist: fmtDist, rel: fmtRel }
